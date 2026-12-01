@@ -690,7 +690,7 @@ function normalizeResearchUrl(value, platform = "website") {
     if (!path || path === "/") return "";
     if (platform === "instagram" && /^\/(p|reel|stories|explore|accounts)\b/i.test(path)) return "";
     if (platform === "tiktok" && !/^\/@[^/]+/i.test(path)) return "";
-    return url.origin + path;
+    return url.origin + path + url.search;
   } catch (_) {
     return "";
   }
@@ -923,7 +923,7 @@ async function researchBusinessesWithOpenAI(records, city, state) {
         : status === 429
           ? "A OpenAI limitou a solicitação ou não há crédito disponível. Confira o uso e o faturamento da API."
           : "A pesquisa OpenAI falhou (HTTP " + status + "). Os resultados do OpenStreetMap foram mantidos.";
-      return { status: status === 429 ? "rate_limited" : "error", researchedCount: 0, eligibleCount: records.length, searchCalls: 0, model, message };
+      return { status: status === 429 ? "rate_limited" : "error", researchedCount: 0, eligibleCount: candidates.length, searchCalls: 0, model, message };
     }
 
     const payload = await response.json();
@@ -931,7 +931,7 @@ async function researchBusinessesWithOpenAI(records, city, state) {
     let parsed;
     try { parsed = JSON.parse(outputText); }
     catch (_) {
-      return { status: "invalid_response", researchedCount: 0, eligibleCount: records.length, searchCalls: 0, model, message: "A OpenAI respondeu, mas o resultado não pôde ser interpretado. A busca original foi preservada." };
+      return { status: "invalid_response", researchedCount: 0, eligibleCount: candidates.length, searchCalls: 0, model, message: "A OpenAI respondeu, mas o resultado não pôde ser interpretado. A busca original foi preservada." };
     }
     const entries = Array.isArray(parsed?.businesses) ? parsed.businesses : [];
     const byId = new Map(entries.map((entry) => [String(entry.business_id), entry]));
@@ -989,12 +989,13 @@ async function researchBusinessesWithOpenAI(records, city, state) {
     return {
       status: "completed",
       researchedCount: enriched.filter((item) => item.webResearch?.status === "completed").length,
-      eligibleCount: records.length,
+      eligibleCount: candidates.length,
       searchCalls,
       estimatedSearchToolCostUsd: Number((searchCalls * 0.01).toFixed(4)),
       model,
-      message: "A busca web foi executada. Perfis e sites encontrados incluem fontes; itens não localizados ainda precisam de revisão."
-    , results: enriched };
+      message: "A busca web foi executada. Perfis e sites encontrados incluem fontes; itens não localizados ainda precisam de revisão.",
+      results: enriched
+    };
   } catch (error) {
     const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
     return {
