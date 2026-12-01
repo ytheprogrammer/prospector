@@ -106,3 +106,25 @@ Estes projetos foram avaliados como complementos possíveis. Nem todos foram int
 ### Limites e responsabilidade
 
 Open source não significa que um serviço hospedado por terceiros tenha disponibilidade garantida. A licença do código também não substitui os termos da fonte de dados. Não use instâncias públicas de busca ou de geocodificação em alto volume. A coleta do Prospector continua pequena, por município, limitada e sujeita a robots.txt, atribuição e revisão humana.
+
+
+## Investigação externa de presença digital
+
+A classificação automática não deve afirmar que um negócio não tem site ou rede social apenas porque o OpenStreetMap não tem esses campos. Por isso, os cartões diferenciam:
+
+- Encontrado: link identificado em um cadastro ou site efetivamente analisado.
+- Não consta no OpenStreetMap: o dado não está cadastrado na fonte cartográfica.
+- Não encontrado no site analisado: a página pública visitada não apontou aquele perfil.
+- Não verificado: não houve fonte suficiente para confirmar.
+
+Os cartões também incluem atalhos para abrir pesquisas manuais no Google por nome da empresa, cidade, Instagram e Facebook. Os resultados dessas pesquisas não são capturados nem importados automaticamente.
+
+### Busca web automatizada: opção open source avaliada
+
+O projeto [WebSearchFree](https://github.com/drmikecrypto/WebSearchFree) é MIT e oferece um endpoint HTTP local (POST /search) que agrega DuckDuckGo HTML, Brave Search HTML e Wikipedia, sem chave própria. É auto-hospedado: o código não oferece um serviço de busca hospedado com SLA. O tráfego ainda depende das páginas e mecanismos de terceiros, portanto pode sofrer bloqueios e mudanças.
+
+Não conectamos uma instância pública compartilhada. Uma integração real deve apontar para uma instância própria e protegida por token; o endpoint padrão do projeto não oferece autenticação HTTP pronta. Isso evita deixar um serviço de busca aberto para consumo por qualquer pessoa.
+
+O Render possui hospedagem Docker gratuita para testes, mas as instâncias gratuitas desligam após 15 minutos sem tráfego, podem ser reiniciadas e não são recomendadas pelo próprio Render para aplicações de produção. A primeira consulta após o desligamento pode demorar cerca de um minuto. Consulte [limitações oficiais do plano gratuito](https://render.com/docs/free).
+
+O Google Custom Search JSON API não é uma alternativa de entrada: está fechado para novos clientes e o Google informa encerramento para clientes existentes em 1º de janeiro de 2027. Consulte a [documentação oficial](https://developers.google.com/custom-search/v1/overview).
