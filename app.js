@@ -38,6 +38,7 @@
   let leads = loadJson(KEY, []);
   let settings = Object.assign({}, DEFAULT_SETTINGS, loadJson(SETTINGS_KEY, {}));
   let toastTimer;
+  let crawlResults = [];
 
   function loadJson(key, fallback) {
     try {
@@ -115,8 +116,10 @@
     byId("leadCity").value = lead ? lead.city || "" : "";
     byId("leadState").value = lead ? lead.state || "MG" : "MG";
     byId("leadPhone").value = lead ? lead.phone || "" : "";
+    byId("leadEmail").value = lead ? lead.email || "" : "";
     byId("leadInstagram").value = lead ? lead.instagram || "" : "";
     byId("leadWebsite").value = lead ? lead.website || "" : "";
+    byId("leadSourceUrl").value = lead ? lead.sourceUrl || "" : "";
     byId("leadWebsiteStatus").value = lead ? lead.websiteStatus || "unknown" : "unknown";
     byId("leadInstagramActive").value = lead ? lead.instagramActive || "unknown" : "unknown";
     byId("leadBioLink").value = lead ? lead.bioLink || "unknown" : "unknown";
@@ -134,6 +137,7 @@
   function updateRecommendations() {
     const draft = {
       website: byId("leadWebsite").value.trim(),
+      sourceUrl: byId("leadSourceUrl").value.trim(),
       websiteStatus: byId("leadWebsiteStatus").value,
       instagram: byId("leadInstagram").value.trim(),
       instagramActive: byId("leadInstagramActive").value,
@@ -156,6 +160,7 @@
       city: byId("leadCity").value.trim(),
       state: byId("leadState").value.trim().toUpperCase(),
       phone: byId("leadPhone").value.trim(),
+      email: byId("leadEmail").value.trim(),
       instagram: byId("leadInstagram").value.trim(),
       website: byId("leadWebsite").value.trim(),
       instagramActive: byId("leadInstagramActive").value,
@@ -219,7 +224,7 @@
     byId("leadTableBody").innerHTML = filtered.map(function (lead) {
       const recs = recommendedProducts(lead);
       const tags = recs.length ? productNames(recs).map(function (name) { return '<span class="tag">' + escapeHtml(name) + '</span>'; }).join("") : '<span class="tag">Analisar oportunidade</span>';
-      return '<tr><td><div class="table-company"><div class="company-avatar">' + escapeHtml((lead.name || "?").slice(0, 1).toUpperCase()) + '</div><div><strong>' + escapeHtml(lead.name) + '</strong><small>' + escapeHtml(lead.segment || lead.phone || "Sem contato informado") + '</small></div></div></td><td>' + escapeHtml([lead.city, lead.state].filter(Boolean).join(" / ") || "—") + '</td><td><div class="opportunity-tags">' + tags + '</div></td><td><span class="status-pill ' + statusClass(lead.status) + '">' + labelForStatus(lead.status) + '</span></td><td>' + dateLabel(lead.followUp) + '</td><td><button class="row-action" data-edit="' + escapeHtml(lead.id) + '" aria-label="Editar lead">···</button></td></tr>';
+      return '<tr><td><div class="table-company"><div class="company-avatar">' + escapeHtml((lead.name || "?").slice(0, 1).toUpperCase()) + '</div><div><strong>' + escapeHtml(lead.name) + '</strong><small>' + escapeHtml(lead.segment || lead.phone || lead.email || "Sem contato informado") + '</small></div></div></td><td>' + escapeHtml([lead.city, lead.state].filter(Boolean).join(" / ") || "—") + '</td><td><div class="opportunity-tags">' + tags + '</div></td><td><span class="status-pill ' + statusClass(lead.status) + '">' + labelForStatus(lead.status) + '</span></td><td>' + dateLabel(lead.followUp) + '</td><td><button class="row-action" data-edit="' + escapeHtml(lead.id) + '" aria-label="Editar lead">···</button></td></tr>';
     }).join("");
   }
 
@@ -302,35 +307,128 @@
     refreshMessageLeadOptions();
   }
 
-  function buildSearches(event) {
-    event.preventDefault();
-    const term = byId("searchTerm").value.trim();
+  function setCrawlStatus(message, isError) {
+    const status = byId("crawlStatus");
+    status.hidden = !message;
+    status.classList.toggle("is-error", Boolean(isError));
+    status.textContent = message || "";
+  }
+
+  function renderCrawlResults(payload) {
+    crawlResults = Array.isArray(payload.results) ? payload.results : [];
+    const output = byId("crawlResults");
+    output.hidden = false;
+    if (!crawlResults.length) {
+      output.innerHTML = '<div class="crawl-empty"><strong>Nenhum site foi coletado nesta pesquisa.</strong><p>' +
+        escapeHtml(payload.message || "Tente outro termo ou informe URLs públicas para rastrear.") + '</p></div>';
+      return;
+    }
+    const cards = crawlResults.map(function (item, index) {
+      const saved = leads.some(function (lead) {
+        return lead.website && lead.website.replace(/\/$/, "") === String(item.website || "").replace(/\/$/, "");
+      });
+      const contacts = [];
+      if (item.phone) contacts.push('<span>☎ ' + escapeHtml(item.phone) + '</span>');
+      if (item.email) contacts.push('<span>✉ ' + escapeHtml(item.email) + '</span>');
+      if (item.instagram) contacts.push('<span>◎ Instagram vinculado</span>');
+      if (!contacts.length) contacts.push('<span>Sem telefone/e-mail detectado</span>');
+      return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">SITE PÚBLICO</span></div>' +
+        '<h3>' + escapeHtml(item.name || "Empresa encontrada") + '</h3>' +
+        '<a class="crawl-domain" href="' + escapeHtml(item.website) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(item.website) + ' ↗</a>' +
+        '<div class="crawl-contact">' + contacts.join("") + '</div>' +
+        (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
+        (item.notes ? '<details class="crawl-details"><summary>Ver detalhes coletados</summary><p>' + escapeHtml(item.notes) + '</p></details>' : '') +
+        '<div class="crawl-card-actions"><a href="' + escapeHtml(item.sourceUrl || item.website) + '" target="_blank" rel="noopener noreferrer" class="crawl-source-link">Ver fonte</a>' +
+        '<button type="button" class="button ' + (saved ? 'button-secondary' : 'button-primary') + '" data-save-crawl="' + index + '" ' + (saved ? 'disabled' : '') + '>' +
+        (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
+    });
+    output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
+      ' site(s) analisado(s)</strong><p>Revise os dados coletados e escolha quais deseja salvar.</p></div><span>' +
+      escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
+      (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '');
+  }
+
+  function saveCrawledLead(index) {
+    const item = crawlResults[index];
+    if (!item) return;
+    const normalizedWebsite = String(item.website || "").replace(/\/$/, "").toLowerCase();
+    const duplicate = leads.find(function (lead) {
+      const sameWebsite = lead.website && lead.website.replace(/\/$/, "").toLowerCase() === normalizedWebsite;
+      const samePhone = item.phone && lead.phone && lead.phone.replace(/\D/g, "") === item.phone.replace(/\D/g, "");
+      return sameWebsite || samePhone;
+    });
+    if (duplicate) { toast("Este negócio já está cadastrado no CRM."); return; }
     const city = byId("searchCity").value.trim();
     const state = byId("searchState").value;
-    const location = [city, state === "Outro" ? "Brasil" : state, "Brasil"].filter(Boolean).join(" ");
-    const type = byId("opportunityType").value;
-    const source = byId("searchSource").value;
-    const qualifiers = {
-      "no-site": '"sem site" OR "não possui site" OR "Instagram"',
-      "no-instagram": '"empresa" OR "negócio" -instagram.com',
-      "no-bio-link": 'site:instagram.com',
-      social: '"redes sociais" OR Instagram',
-      art: '"Instagram" OR "Facebook" "empresa"',
-      all: ""
+    const notes = [
+      item.notes || "",
+      item.address ? "Endereço publicado: " + item.address : "",
+      "Coletado em: " + new Date(item.collectedAt || Date.now()).toLocaleString("pt-BR"),
+      "Fonte original: " + (item.sourceUrl || item.website)
+    ].filter(Boolean).join("\n");
+    leads.unshift({
+      id: id(), name: item.name || "Empresa sem nome identificado",
+      segment: byId("searchTerm").value.trim(), city: city,
+      state: state === "Outro" ? "" : state, phone: item.phone || "", email: item.email || "",
+      instagram: item.instagram || "", website: item.website || "",
+      sourceUrl: item.sourceUrl || item.website || "", websiteStatus: "yes",
+      instagramActive: item.instagram ? "yes" : "unknown", bioLink: "unknown",
+      publishesFrequently: "unknown", status: "new", followUp: "", notes: notes,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    });
+    saveLeads();
+    renderCrawlResults({ results: crawlResults, provider: "Coleta pública" });
+    toast("Lead salvo no CRM. Revise os dados antes do contato.");
+  }
+
+  async function runProspecting(event) {
+    event.preventDefault();
+    const query = byId("searchTerm").value.trim();
+    const city = byId("searchCity").value.trim();
+    const state = byId("searchState").value;
+    const urls = byId("directUrls").value.split(/\r?\n/).map(function (value) { return value.trim(); }).filter(Boolean);
+    if (!urls.length && !query) { setCrawlStatus("Informe um segmento ou cole URLs públicas.", true); return; }
+    if (urls.length > 8) { setCrawlStatus("O limite é de 8 URLs por coleta.", true); return; }
+
+    const button = byId("runProspecting");
+    button.disabled = true;
+    button.textContent = "Coletando dados...";
+    byId("crawlResults").hidden = true;
+    setCrawlStatus(urls.length ? "Verificando URLs, robots.txt e páginas de contato..." : "Pesquisando na web e analisando sites públicos...");
+
+    const focusHints = {
+      "no-site": "empresa local telefone contato presença digital",
+      "no-instagram": "empresa local redes sociais contato",
+      "no-bio-link": "empresa Instagram contato",
+      social: "empresa redes sociais publicações",
+      art: "empresa Instagram conteúdo visual"
     };
-    const base = term + " " + location + " " + (qualifiers[type] || "");
-    const googleUrl = "https://www.google.com/search?q=" + encodeURIComponent(base.trim());
-    const mapsUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(term + " " + location);
-    const instaUrl = "https://www.google.com/search?q=" + encodeURIComponent('site:instagram.com "' + term + '" "' + city + '"');
-    const links = [];
-    if (source === "all" || source === "google") links.push(["Abrir Google Search", googleUrl]);
-    if (source === "all" || source === "maps") links.push(["Abrir Google Maps", mapsUrl]);
-    if (source === "all" || source === "instagram") links.push(["Pesquisar perfis do Instagram", instaUrl]);
-    byId("searchLinks").hidden = false;
-    byId("searchLinks").innerHTML = links.map(function (link) {
-      return '<a href="' + link[1] + '" target="_blank" rel="noopener noreferrer">' + link[0] + ' ↗</a>';
-    }).join("");
-    toast("Links de pesquisa prontos. Abra as fontes que deseja consultar.");
+    const searchQuery = query ? [query, focusHints[byId("opportunityType").value] || ""].filter(Boolean).join(" ") : "";
+    try {
+      const response = await fetch("/.netlify/functions/prospect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: searchQuery, city: city, state: state === "Outro" ? "" : state, urls: urls, limit: 8 })
+      });
+      const payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(payload.error || "Falha na coleta (HTTP " + response.status + ").");
+      renderCrawlResults(payload);
+      setCrawlStatus(payload.totalFound
+        ? payload.totalFound + " negócio(s) extraído(s). Nenhum lead foi salvo automaticamente."
+        : (payload.message || "A coleta terminou sem encontrar empresas."));
+    } catch (error) {
+      setCrawlStatus(error.message || "Falha ao executar a coleta.", true);
+      byId("crawlResults").hidden = true;
+    } finally {
+      button.disabled = false;
+      button.textContent = "⌕ Pesquisar e coletar dados";
+    }
+  }
+
+  function handleCrawlSave(event) {
+    const button = event.target.closest("[data-save-crawl]");
+    if (!button || button.disabled) return;
+    saveCrawledLead(Number(button.dataset.saveCrawl));
   }
 
   function csvCell(value) {
@@ -339,7 +437,7 @@
   }
 
   function exportCsv() {
-    const columns = ["name", "segment", "city", "state", "phone", "instagram", "website", "websiteStatus", "instagramActive", "bioLink", "publishesFrequently", "status", "followUp", "notes"];
+    const columns = ["name", "segment", "city", "state", "phone", "email", "instagram", "website", "sourceUrl", "websiteStatus", "instagramActive", "bioLink", "publishesFrequently", "status", "followUp", "notes"];
     const lines = [columns.join(",")].concat(leads.map(function (lead) {
       return columns.map(function (column) { return csvCell(lead[column]); }).join(",");
     }));
@@ -389,7 +487,7 @@
         if (!item.name) return;
         leads.unshift({
           id: id(), name: item.name, segment: item.segment || "", city: item.city || "", state: item.state || "",
-          phone: item.phone || "", instagram: item.instagram || "", website: item.website || "",
+          phone: item.phone || "", email: item.email || "", instagram: item.instagram || "", website: item.website || "", sourceUrl: item.sourceurl || "",
           websiteStatus: item.websitestatus || "unknown",
           instagramActive: item.instagramactive || "unknown", bioLink: item.biolink || "unknown",
           publishesFrequently: item.publishesfrequently || "unknown",
@@ -447,7 +545,8 @@
     byId("leadTableBody").addEventListener("click", handleLeadAction);
     ["leadSearch", "statusFilter", "productFilter"].forEach(function (field) { byId(field).addEventListener("input", renderLeadTable); });
     byId("clearFilters").addEventListener("click", function () { byId("leadSearch").value = ""; byId("statusFilter").value = ""; byId("productFilter").value = ""; renderLeadTable(); });
-    byId("prospectForm").addEventListener("submit", buildSearches);
+    byId("prospectForm").addEventListener("submit", runProspecting);
+    byId("crawlResults").addEventListener("click", handleCrawlSave);
     byId("exportCsv").addEventListener("click", exportCsv);
     byId("settingsExport").addEventListener("click", exportCsv);
     byId("csvInput").addEventListener("change", function (event) { importCsv(event.target.files[0]); event.target.value = ""; });
