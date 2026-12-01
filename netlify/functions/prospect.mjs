@@ -680,10 +680,10 @@ function classifyBusiness(record) {
     reason: "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
     confidence: "needs_review"
   });
-  if (!instagramFound && !facebookFound && !linkedinFound && !tiktokFound && !youtubeFound) opportunities.push({
+  if (!instagramFound) opportunities.push({
     service: "social",
-    title: "Avaliar presença nas redes",
-    reason: "Nenhum perfil social foi localizado nas fontes consultadas; isso não comprova ausência de redes.",
+    title: "Avaliar Instagram e presença social",
+    reason: "Nenhum Instagram foi identificado nas fontes consultadas; confirme manualmente se há perfil e se está ativo.",
     confidence: "needs_review"
   });
   if (instagramFound) opportunities.push({
@@ -781,7 +781,20 @@ export default async (request) => {
       const cnpjCandidates = results.filter((item) => item.cnpj && !item.legalName && !item.website).slice(0, 2);
       const registryOnly = await mapLimited(cnpjCandidates, 2, async (item) => {
         const registry = await lookupCompanyRegistry(item.cnpj);
-        return registry ? { ...item, legalName: registry.legalName, tradeName: registry.tradeName, cnpjStatus: registry.cnpjStatus, cnae: registry.cnae, registryAddress: registry.registryAddress, registryPhone: registry.registryPhone, registryEmail: registry.registryEmail, registrySource: registry.registrySource } : item;
+        return registry ? {
+          ...item,
+          legalName: registry.legalName,
+          tradeName: registry.tradeName,
+          cnpjStatus: registry.cnpjStatus,
+          cnae: registry.cnae,
+          address: item.address || registry.registryAddress || "",
+          phone: item.phone || registry.registryPhone || "",
+          email: item.email || registry.registryEmail || "",
+          registryAddress: registry.registryAddress,
+          registryPhone: registry.registryPhone,
+          registryEmail: registry.registryEmail,
+          registrySource: registry.registrySource
+        } : item;
       });
       const registryByCnpj = new Map(registryOnly.map((item) => [item.cnpj, item]));
       results = results.map((item) => registryByCnpj.get(item.cnpj) || item);
