@@ -627,7 +627,7 @@ export default async (request) => {
       const discovered = await discoverBusinesses(city, state, query, opportunityType, limit);
       // Enrich a small subset with website crawling so the function stays
       // within the serverless execution window; OSM records are useful alone.
-      const crawlCandidates = discovered.filter((item) => item.website).slice(0, 6);
+      const crawlCandidates = discovered.filter((item) => item.website).slice(0, 4);
       const enriched = await mapLimited(crawlCandidates, 2, enrichOsmBusiness);
       const enrichmentBySource = new Map(enriched.map((item) => [item.sourceUrl, item]));
       results = discovered.map((item) => enrichmentBySource.get(item.sourceUrl) || item);
