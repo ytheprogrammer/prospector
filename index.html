@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Prospector — organize oportunidades e transforme pesquisas em clientes.">
+  <title>Prospector — Central de prospecção</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="Prospector início">
+        <span class="brand-mark">P</span>
+        <span><strong>prospector</strong><small>SALES WORKSPACE</small></span>
+      </a>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">▦</span>Visão geral</button>
+        <button class="nav-item" data-view="leads"><span class="nav-icon">◉</span>Leads <span class="nav-count" id="navLeadCount">0</span></button>
+        <button class="nav-item" data-view="prospecting"><span class="nav-icon">⌕</span>Prospecção</button>
+        <button class="nav-item" data-view="messages"><span class="nav-icon">✉</span>Mensagens</button>
+        <button class="nav-item" data-view="services"><span class="nav-icon">◇</span>Serviços e preços</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note">
+          <span class="note-icon">✦</span>
+          <strong>Venda com contexto</strong>
+          <p>Encontre negócios que precisam da solução certa, não apenas mais uma mensagem.</p>
+        </div>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Configurações</button>
+        <div class="profile">
+          <div class="avatar">YC</div>
+          <div><strong>Meu espaço</strong><small>Prospecção comercial</small></div>
+          <span class="profile-dots">•••</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu" aria-label="Abrir menu">☰</button>
+        <div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="breadcrumbCurrent">Visão geral</strong></div>
+        <div class="topbar-actions">
+          <span class="local-badge"><i></i>Dados salvos neste navegador</span>
+          <button class="button button-primary button-small" id="quickAdd"><span>＋</span> Novo lead</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <section class="view active" id="view-dashboard">
+          <div class="page-heading">
+            <div><p class="eyebrow">CENTRAL DE VENDAS</p><h1>Visão geral</h1><p class="page-subtitle">Acompanhe suas oportunidades e mantenha a prospecção em movimento.</p></div>
+            <button class="button button-primary" data-go="prospecting">⌕ <span>Encontrar oportunidades</span></button>
+          </div>
+          <div class="stat-grid">
+            <article class="stat-card"><div class="stat-top"><span>Total de leads</span><span class="stat-icon violet">◉</span></div><strong id="statTotal">0</strong><small>Oportunidades cadastradas</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Novos leads</span><span class="stat-icon blue">✧</span></div><strong id="statNew">0</strong><small>Aguardando primeiro contato</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Em negociação</span><span class="stat-icon amber">↗</span></div><strong id="statNegotiation">0</strong><small>Contatados ou com proposta</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Clientes ganhos</span><span class="stat-icon green">✓</span></div><strong id="statWon">0</strong><small>Vendas registradas</small></article>
+          </div>
+          <div class="dashboard-grid">
+            <section class="panel">
+              <div class="panel-heading"><div><h2>Leads recentes</h2><p>Últimas oportunidades adicionadas</p></div><button class="text-button" data-go="leads">Ver todos →</button></div>
+              <div id="recentLeads" class="recent-list"><div class="empty-state compact"><span>◉</span><strong>Nenhum lead cadastrado</strong><p>Adicione uma empresa ou comece uma pesquisa.</p></div></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><h2>Próximos acompanhamentos</h2><p>Contatos que precisam de retorno</p></div><span class="panel-symbol">◷</span></div>
+              <div id="followUpList" class="follow-list"><div class="empty-state compact"><span>◷</span><strong>Agenda livre</strong><p>Defina datas de retorno nos seus leads.</p></div></div>
+            </section>
+          </div>
+          <section class="panel pipeline-panel">
+            <div class="panel-heading"><div><h2>Funil comercial</h2><p>Veja em que etapa estão suas oportunidades</p></div><button class="text-button" data-go="leads">Gerenciar leads →</button></div>
+            <div class="pipeline" id="pipeline"></div>
+          </section>
+          <div class="notice"><span>ⓘ</span><p><strong>Uma observação sobre os dados:</strong> os leads ficam salvos no navegador deste dispositivo. Exporte um CSV periodicamente para manter uma cópia de segurança ou transferir seus dados.</p></div>
+        </section>
+
+        <section class="view" id="view-leads">
+          <div class="page-heading">
+            <div><p class="eyebrow">RELACIONAMENTO</p><h1>Meus leads</h1><p class="page-subtitle">Organize empresas, identifique oportunidades e acompanhe cada negociação.</p></div>
+            <div class="heading-actions"><button class="button button-secondary" id="exportCsv">↓ Exportar CSV</button><button class="button button-primary" id="addLeadFromList">＋ Novo lead</button></div>
+          </div>
+          <div class="toolbar panel">
+            <label class="search-field"><span>⌕</span><input id="leadSearch" type="search" placeholder="Buscar empresa, cidade ou segmento..."></label>
+            <select id="statusFilter" aria-label="Filtrar por etapa"><option value="">Todas as etapas</option><option value="new">Novo</option><option value="contacted">Contatado</option><option value="interested">Interessado</option><option value="proposal">Proposta enviada</option><option value="won">Cliente ganho</option><option value="lost">Perdido</option></select>
+            <select id="productFilter" aria-label="Filtrar por serviço"><option value="">Todos os serviços</option><option value="lynk3">Lynk3</option><option value="site">Site básico</option><option value="social">Design + Social Media</option><option value="templates">Pacotes de artes</option></select>
+          </div>
+          <div class="panel table-panel">
+            <div class="table-meta"><span id="leadResultCount">0 leads</span><button class="text-button" id="clearFilters">Limpar filtros</button></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>EMPRESA / CONTATO</th><th>LOCALIZAÇÃO</th><th>OPORTUNIDADE</th><th>ETAPA</th><th>PRÓXIMO RETORNO</th><th></th></tr></thead>
+                <tbody id="leadTableBody"><tr><td colspan="6"><div class="empty-state"><span>◉</span><strong>Sua lista começa aqui</strong><p>Cadastre leads manualmente ou importe uma planilha CSV.</p></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="import-strip"><div><strong>Já tem uma lista de empresas?</strong><p>Importe um CSV e adicione vários leads de uma vez.</p></div><label class="button button-secondary" for="csvInput">↑ Importar CSV</label><input id="csvInput" type="file" accept=".csv,text/csv" hidden></div>
+        </section>
+
+        <section class="view" id="view-prospecting">
+          <div class="page-heading">
+            <div><p class="eyebrow">DESCOBERTA DE CLIENTES</p><h1>Prospecção</h1><p class="page-subtitle">Pesquise negócios por região e segmento usando fontes públicas.</p></div>
+          </div>
+          <div class="prospecting-layout">
+            <section class="panel search-panel">
+              <div class="panel-heading"><div><h2>Nova pesquisa</h2><p>Defina quem você quer encontrar</p></div><span class="panel-symbol">⌕</span></div>
+              <form id="prospectForm">
+                <div class="form-grid">
+                  <label class="field full"><span>O que você procura?</span><input id="searchTerm" placeholder="Ex.: clínicas odontológicas, restaurantes, lojas..." required></label>
+                  <label class="field"><span>Cidade</span><input id="searchCity" value="Juiz de Fora" placeholder="Qualquer cidade"></label>
+                  <label class="field"><span>Estado</span><select id="searchState"><option value="MG">Minas Gerais (MG)</option><option value="SP">São Paulo (SP)</option><option value="RJ">Rio de Janeiro (RJ)</option><option value="ES">Espírito Santo (ES)</option><option value="PR">Paraná (PR)</option><option value="SC">Santa Catarina (SC)</option><option value="RS">Rio Grande do Sul (RS)</option><option value="GO">Goiás (GO)</option><option value="DF">Distrito Federal (DF)</option><option value="BA">Bahia (BA)</option><option value="PE">Pernambuco (PE)</option><option value="CE">Ceará (CE)</option><option value="Outro">Outro / Brasil</option></select></label>
+                  <label class="field"><span>Tipo de oportunidade</span><select id="opportunityType"><option value="all">Todas as oportunidades</option><option value="no-site">Empresas sem site</option><option value="no-instagram">Sem Instagram ativo</option><option value="no-bio-link">Instagram sem link na bio</option><option value="social">Precisa melhorar redes sociais</option><option value="art">Potencial para artes editáveis</option></select></label>
+                  <label class="field"><span>Onde pesquisar?</span><select id="searchSource"><option value="all">Google + Google Maps</option><option value="maps">Google Maps</option><option value="google">Google Search</option><option value="instagram">Perfis do Instagram via Google</option></select></label>
+                </div>
+                <div class="search-actions"><button class="button button-primary" type="submit">⌕ Abrir pesquisas</button><span>Os resultados abrem em novas abas para você avaliar.</span></div>
+              </form>
+              <div class="search-links" id="searchLinks" hidden></div>
+            </section>
+            <aside class="panel guide-panel">
+              <div class="guide-icon">✦</div><h2>Oportunidade certa, oferta certa</h2><p>Use os sinais encontrados para escolher o serviço mais relevante para cada negócio.</p>
+              <div class="guide-item"><span class="guide-dot purple"></span><div><strong>Sem site próprio</strong><small>Ofereça um site institucional básico.</small></div></div>
+              <div class="guide-item"><span class="guide-dot blue"></span><div><strong>Instagram sem link na bio</strong><small>Ofereça uma página Lynk3 personalizada.</small></div></div>
+              <div class="guide-item"><span class="guide-dot orange"></span><div><strong>Sem Instagram ativo</strong><small>Ofereça Design + Social Media.</small></div></div>
+              <div class="guide-item"><span class="guide-dot green"></span><div><strong>Precisa de conteúdo</strong><small>Ofereça pacotes de artes editáveis.</small></div></div>
+            </aside>
+          </div>
+          <div class="notice"><span>ⓘ</span><p><strong>Pesquisa assistida:</strong> esta versão abre pesquisas no Google e Google Maps, mas não extrai nem cadastra resultados automaticamente. Revise cada negócio, use dados comerciais publicados e cadastre apenas contatos pertinentes. Integrações oficiais podem ser adicionadas em uma próxima etapa.</p></div>
+        </section>
+
+        <section class="view" id="view-messages">
+          <div class="page-heading"><div><p class="eyebrow">ABORDAGEM COMERCIAL</p><h1>Mensagens prontas</h1><p class="page-subtitle">Escolha o serviço, personalize a mensagem e copie para seu canal de contato.</p></div></div>
+          <div class="message-workspace">
+            <section class="panel message-form-panel">
+              <h2>Personalizar abordagem</h2>
+              <label class="field"><span>Lead (opcional)</span><select id="messageLead"><option value="">Personalizar manualmente</option></select></label>
+              <label class="field"><span>Serviço oferecido</span><select id="messageProduct"><option value="site">Site básico</option><option value="lynk3">Lynk3 — página de links</option><option value="social">Design + Social Media</option><option value="templates-ready">Pacote de artes prontas</option><option value="templates-custom">Pacote de artes personalizado</option></select></label>
+              <label class="field"><span>Nome da empresa</span><input id="messageCompany" placeholder="Nome da empresa"></label>
+              <label class="field"><span>Cidade</span><input id="messageCity" placeholder="Cidade"></label>
+              <label class="field"><span>Link da demonstração (opcional)</span><input id="messageDemo" placeholder="Cole o link da sua demonstração"></label>
+              <div class="hint-box">Dica: configure os links das suas demonstrações em Configurações. O Lynk3 já está preenchido com sua demonstração atual.</div>
+              <button class="button button-primary button-wide" id="generateMessage">Gerar mensagem</button>
+            </section>
+            <section class="panel message-preview-panel">
+              <div class="panel-heading"><div><h2>Prévia da mensagem</h2><p>Revise antes de enviar</p></div><span class="draft-label">RASCUNHO</span></div>
+              <textarea id="messagePreview" spellcheck="true" aria-label="Mensagem pronta" placeholder="Sua mensagem personalizada aparecerá aqui..."></textarea>
+              <div class="preview-bottom"><span id="messageLength">0 caracteres</span><button class="button button-secondary" id="copyMessage">▣ Copiar mensagem</button></div>
+              <p class="microcopy">O Prospector prepara o texto; você decide quando e para quem enviar.</p>
+            </section>
+          </div>
+          <section class="panel templates-panel"><div class="panel-heading"><div><h2>Biblioteca de abordagens</h2><p>Modelos iniciais para cada tipo de oportunidade</p></div></div><div id="templateCards" class="template-grid"></div></section>
+        </section>
+
+        <section class="view" id="view-services">
+          <div class="page-heading"><div><p class="eyebrow">SEU CATÁLOGO</p><h1>Serviços e preços</h1><p class="page-subtitle">Tabela comercial que orienta as recomendações e as mensagens.</p></div></div>
+          <div class="service-grid" id="serviceCards"></div>
+          <div class="notice"><span>ⓘ</span><p>Os valores apresentados são os preços comerciais cadastrados para este projeto. Você pode atualizá-los no arquivo <code>app.js</code> quando sua tabela comercial mudar.</p></div>
+        </section>
+
+        <section class="view" id="view-settings">
+          <div class="page-heading"><div><p class="eyebrow">PREFERÊNCIAS</p><h1>Configurações</h1><p class="page-subtitle">Personalize seus links de demonstração e faça cópias dos seus dados.</p></div></div>
+          <div class="settings-grid">
+            <section class="panel settings-panel"><h2>Links de demonstração</h2><p>Adicione os links reais que deseja incluir nas abordagens comerciais.</p>
+              <label class="field"><span>Demonstração Lynk3</span><input id="demoLynk3" type="url" placeholder="https://..."></label>
+              <label class="field"><span>Demonstração de site</span><input id="demoSite" type="url" placeholder="https://..."></label>
+              <label class="field"><span>Portfólio de Design / Social Media</span><input id="demoSocial" type="url" placeholder="https://..."></label>
+              <label class="field"><span>Exemplos de pacotes de artes</span><input id="demoTemplates" type="url" placeholder="https://..."></label>
+              <button class="button button-primary" id="saveSettings">Salvar configurações</button>
+            </section>
+            <section class="panel settings-panel"><h2>Seus dados</h2><p>Os dados desta versão ficam neste navegador. Faça exportações para evitar perdas.</p><div class="data-action"><div><strong>Exportar todos os leads</strong><small>Baixe uma cópia em formato CSV.</small></div><button class="button button-secondary" id="settingsExport">Exportar</button></div><div class="data-action"><div><strong>Importar leads</strong><small>Acrescente registros de uma planilha CSV.</small></div><label for="settingsCsvInput" class="button button-secondary">Importar</label><input id="settingsCsvInput" type="file" accept=".csv,text/csv" hidden></div><div class="data-action danger-action"><div><strong>Apagar todos os leads</strong><small>Esta ação não pode ser desfeita.</small></div><button class="button button-danger" id="clearAll">Apagar dados</button></div></section>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="leadModal" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-heading"><div><p class="eyebrow">CADASTRO COMERCIAL</p><h2 id="modalTitle">Novo lead</h2></div><button class="icon-button" id="closeLeadModal" aria-label="Fechar">×</button></div>
+      <form id="leadForm">
+        <input type="hidden" id="leadId">
+        <div class="form-grid">
+          <label class="field full"><span>Nome da empresa *</span><input id="leadName" required placeholder="Ex.: Clínica Exemplo"></label>
+          <label class="field"><span>Segmento</span><input id="leadSegment" placeholder="Ex.: Saúde"></label>
+          <label class="field"><span>Cidade</span><input id="leadCity" placeholder="Ex.: Juiz de Fora"></label>
+          <label class="field"><span>Estado</span><input id="leadState" value="MG" maxlength="2" placeholder="MG"></label>
+          <label class="field"><span>Telefone / WhatsApp</span><input id="leadPhone" placeholder="(32) 99999-9999"></label>
+          <label class="field full"><span>Instagram</span><input id="leadInstagram" type="url" placeholder="https://instagram.com/empresa"></label>
+          <label class="field full"><span>Site</span><input id="leadWebsite" type="url" placeholder="https://..."></label>
+          <label class="field"><span>Instagram ativo?</span><select id="leadInstagramActive"><option value="unknown">Não verificado</option><option value="yes">Sim</option><option value="no">Não / inativo</option></select></label>
+          <label class="field"><span>Link na bio?</span><select id="leadBioLink"><option value="unknown">Não verificado</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
+          <label class="field"><span>Etapa comercial</span><select id="leadStatus"><option value="new">Novo</option><option value="contacted">Contatado</option><option value="interested">Interessado</option><option value="proposal">Proposta enviada</option><option value="won">Cliente ganho</option><option value="lost">Perdido</option></select></label>
+          <label class="field"><span>Próximo retorno</span><input id="leadFollowUp" type="date"></label>
+          <label class="field full"><span>Observações / oportunidade identificada</span><textarea id="leadNotes" rows="3" placeholder="Ex.: não possui site; Instagram sem link na bio..."></textarea></label>
+        </div>
+        <div class="recommendation-box" id="leadRecommendations"><strong>Ofertas sugeridas</strong><p>Preencha os dados para receber sugestões comerciais.</p></div>
+        <div class="modal-actions"><button type="button" class="button button-secondary" id="cancelLead">Cancelar</button><button type="submit" class="button button-primary">Salvar lead</button></div>
+      </form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
