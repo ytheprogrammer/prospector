@@ -31,3 +31,8 @@
 .crawl-empty p{font-size:10px;color:#929bad;margin:6px 0 0;line-height:1.5}
 .osm-credit{font-size:9px;color:#929bad;margin:8px 2px 0;line-height:1.55}
 @media(max-width:800px){.crawl-results-grid{grid-template-columns:1fr}}
+
+.crawl-category{font-size:9px;color:#8993a5;margin:6px 0 0}
+.crawl-attribution{font-size:9px;color:#929bad;margin:12px 1px 0}
+.crawl-attribution a,.osm-credit a{color:#6b5bc9;text-decoration:none}
+.crawl-attribution a:hover,.osm-credit a:hover{text-decoration:underline}
