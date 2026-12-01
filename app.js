@@ -332,20 +332,25 @@
       if (item.email) contacts.push('<span>✉ ' + escapeHtml(item.email) + '</span>');
       if (item.instagram) contacts.push('<span>◎ Instagram vinculado</span>');
       if (!contacts.length) contacts.push('<span>Sem telefone/e-mail detectado</span>');
-      return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">SITE PÚBLICO</span></div>' +
+      const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
+      const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
+      const primaryLabel = item.website || "Site não listado · abrir registro público";
+      return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">' + sourceLabel + '</span></div>' +
         '<h3>' + escapeHtml(item.name || "Empresa encontrada") + '</h3>' +
-        '<a class="crawl-domain" href="' + escapeHtml(item.website) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(item.website) + ' ↗</a>' +
+        '<a class="crawl-domain" href="' + escapeHtml(primaryUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(primaryLabel) + ' ↗</a>' +
+        (item.category ? '<p class="crawl-category">Categoria: ' + escapeHtml(item.category) + '</p>' : '') +
         '<div class="crawl-contact">' + contacts.join("") + '</div>' +
         (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
         (item.notes ? '<details class="crawl-details"><summary>Ver detalhes coletados</summary><p>' + escapeHtml(item.notes) + '</p></details>' : '') +
-        '<div class="crawl-card-actions"><a href="' + escapeHtml(item.sourceUrl || item.website) + '" target="_blank" rel="noopener noreferrer" class="crawl-source-link">Ver fonte</a>' +
+        '<div class="crawl-card-actions"><a href="' + escapeHtml(item.sourceUrl || item.website) + '" target="_blank" rel="noopener noreferrer" class="crawl-source-link">Ver registro de origem</a>' +
         '<button type="button" class="button ' + (saved ? 'button-secondary' : 'button-primary') + '" data-save-crawl="' + index + '" ' + (saved ? 'disabled' : '') + '>' +
         (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
     });
     output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
       ' site(s) analisado(s)</strong><p>Revise os dados coletados e escolha quais deseja salvar.</p></div><span>' +
       escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
-      (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '');
+      (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
+      (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
   }
 
   function saveCrawledLead(index) {
@@ -355,7 +360,8 @@
     const duplicate = leads.find(function (lead) {
       const sameWebsite = lead.website && lead.website.replace(/\/$/, "").toLowerCase() === normalizedWebsite;
       const samePhone = item.phone && lead.phone && lead.phone.replace(/\D/g, "") === item.phone.replace(/\D/g, "");
-      return sameWebsite || samePhone;
+      const sameSource = item.sourceUrl && lead.sourceUrl && lead.sourceUrl === item.sourceUrl;
+      return sameWebsite || samePhone || sameSource;
     });
     if (duplicate) { toast("Este negócio já está cadastrado no CRM."); return; }
     const city = byId("searchCity").value.trim();
@@ -364,14 +370,15 @@
       item.notes || "",
       item.address ? "Endereço publicado: " + item.address : "",
       "Coletado em: " + new Date(item.collectedAt || Date.now()).toLocaleString("pt-BR"),
-      "Fonte original: " + (item.sourceUrl || item.website)
+      "Fonte original: " + (item.sourceUrl || item.website),
+      item.source ? "Origem dos dados: " + item.source : ""
     ].filter(Boolean).join("\n");
     leads.unshift({
       id: id(), name: item.name || "Empresa sem nome identificado",
       segment: byId("searchTerm").value.trim(), city: city,
-      state: state === "Outro" ? "" : state, phone: item.phone || "", email: item.email || "",
+      state: state === "Outro" ? (item.state || "") : (item.state || state), phone: item.phone || "", email: item.email || "",
       instagram: item.instagram || "", website: item.website || "",
-      sourceUrl: item.sourceUrl || item.website || "", websiteStatus: "yes",
+      sourceUrl: item.sourceUrl || item.website || "", websiteStatus: item.website ? "yes" : "unknown",
       instagramActive: item.instagram ? "yes" : "unknown", bioLink: "unknown",
       publishesFrequently: "unknown", status: "new", followUp: "", notes: notes,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
@@ -394,7 +401,7 @@
     button.disabled = true;
     button.textContent = "Coletando dados...";
     byId("crawlResults").hidden = true;
-    setCrawlStatus(urls.length ? "Verificando URLs, robots.txt e páginas de contato..." : "Pesquisando na web e analisando sites públicos...");
+    setCrawlStatus(urls.length ? "Verificando URLs, robots.txt e páginas de contato..." : "Consultando negócios cadastrados no OpenStreetMap...");
 
     const focusHints = {
       "no-site": "empresa local telefone contato presença digital",
@@ -403,18 +410,19 @@
       social: "empresa redes sociais publicações",
       art: "empresa Instagram conteúdo visual"
     };
-    const searchQuery = query ? [query, focusHints[byId("opportunityType").value] || ""].filter(Boolean).join(" ") : "";
+    const opportunityType = byId("opportunityType").value;
+    const searchQuery = query;
     try {
       const response = await fetch("/.netlify/functions/prospect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: searchQuery, city: city, state: state === "Outro" ? "" : state, urls: urls, limit: 8 })
+        body: JSON.stringify({ query: searchQuery, city: city, state: state === "Outro" ? "" : state, opportunityType: opportunityType, urls: urls, limit: 8 })
       });
       const payload = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(payload.error || "Falha na coleta (HTTP " + response.status + ").");
       renderCrawlResults(payload);
       setCrawlStatus(payload.totalFound
-        ? payload.totalFound + " negócio(s) extraído(s). Nenhum lead foi salvo automaticamente."
+        ? payload.totalFound + " negócio(s) encontrado(s) em dados abertos. Nenhum lead foi salvo automaticamente."
         : (payload.message || "A coleta terminou sem encontrar empresas."));
     } catch (error) {
       setCrawlStatus(error.message || "Falha ao executar a coleta.", true);
