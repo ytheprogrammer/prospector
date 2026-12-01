@@ -64,3 +64,25 @@
 .crawl-web-search-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
 .crawl-web-search-links a{font-size:8px;font-weight:700;color:#5966a9;background:#f4f5fb;padding:6px 8px;border-radius:5px;text-decoration:none}
 .crawl-web-search-links a:hover{text-decoration:underline}
+
+.ai-research-toggle{grid-column:1/-1;display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1px solid #e5e8f0;border-radius:8px;background:#fafbfe;cursor:pointer}
+.ai-research-toggle input{margin:2px 0 0;accent-color:#6b5bd2}
+.ai-research-toggle strong,.ai-research-toggle small{display:block}
+.ai-research-toggle strong{font-size:10px;color:#49556d}
+.ai-research-toggle small{font-size:9px;line-height:1.45;color:#929bad;margin-top:4px}
+.crawl-ai-banner{padding:11px 13px;margin:0 0 13px;border:1px solid #e7eaf1;border-radius:8px;background:#fbfcfe}
+.crawl-ai-banner strong{display:block;font-size:10px;color:#4e5a70}
+.crawl-ai-banner p{font-size:9px;line-height:1.5;color:#737f94;margin:5px 0 0}
+.crawl-ai-banner small{display:block;font-size:8px;line-height:1.45;color:#929bad;margin-top:5px}
+.crawl-ai-banner.is-ready{background:#f0f8f3;border-color:#dcefe2}
+.crawl-ai-banner.is-pending{background:#f5f3ff;border-color:#e5e0ff}
+.crawl-ai-banner.is-warning{background:#fff8ed;border-color:#f4e7d1}
+.crawl-ai-banner.is-muted{background:#f7f8fa}
+.crawl-ai-research{margin-top:11px;padding:10px;border:1px solid #e6e2fb;border-radius:8px;background:#fbfaff}
+.crawl-ai-research p{font-size:9px;line-height:1.5;color:#69748a;margin:6px 0}
+.crawl-ai-research>small{display:block;font-size:8px;color:#929bad;margin-top:7px}
+.crawl-ai-confidence{display:inline-flex;padding:4px 6px;border-radius:5px;background:#f0edff;color:#6a5bc3;font-size:8px;font-weight:800;text-transform:uppercase}
+.crawl-ai-sources{margin:8px 0 0;padding-left:16px}
+.crawl-ai-sources li{font-size:8px;line-height:1.45;color:#748096;margin:5px 0}
+.crawl-ai-sources a{color:#6256bb;text-decoration:none;overflow-wrap:anywhere}
+.crawl-ai-sources small{display:block;color:#929bad;margin-top:2px}
