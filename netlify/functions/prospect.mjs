@@ -410,11 +410,12 @@ function buildOverpassQuery(city, state, query, opportunityType, limit) {
   const safeCity = overpassEscape(city);
   const stateName = BRAZIL_STATES[state] || "";
   let areaQuery = 'area["name"="' + safeCity + '"]["boundary"="administrative"]["admin_level"~"6|7|8"]->.searchArea;';
+  let selectors = selectorsForSegment(query, opportunityType);
   if (stateName) {
     areaQuery = 'area["name"="' + overpassEscape(stateName) + '"]["boundary"="administrative"]["admin_level"="4"]->.stateArea;\n' +
-      'area(area.stateArea)["name"="' + safeCity + '"]["boundary"="administrative"]["admin_level"~"6|7|8"]->.searchArea;';
+      'area["name"="' + safeCity + '"]["boundary"="administrative"]["admin_level"~"6|7|8"]->.cityArea;';
+    selectors = selectors.map((selector) => selector.replaceAll("(area.searchArea)", "(area.cityArea)(area.stateArea)"));
   }
-  const selectors = selectorsForSegment(query, opportunityType);
   return '[out:json][timeout:20];\n' + areaQuery + '\n(\n' + selectors.join("\n") +
     '\n);\nout center ' + Math.min(80, Math.max(20, limit * 4)) + ';';
 }
