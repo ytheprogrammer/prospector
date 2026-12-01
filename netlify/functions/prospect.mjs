@@ -812,12 +812,6 @@ function validateResearchEntry(entry, record) {
       evidence: String(source.evidence || "").slice(0, 300)
     });
   }
-  for (const source of responseSearchSources(record.__searchResponse || {})) {
-    if (!seen.has(source.url) && sources.length < 8) {
-      seen.add(source.url);
-      sources.push(source);
-    }
-  }
   return {
     website: urls.website,
     instagram: urls.instagram,
