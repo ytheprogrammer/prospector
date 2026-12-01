@@ -665,6 +665,340 @@ async function enrichOsmBusiness(record) {
   }
 }
 
+
+function normalizeResearchUrl(value, platform = "website") {
+  const raw = String(value || "").trim().slice(0, 600);
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (platform === "website") {
+      if (isSocialOrSearchHost(host)) return "";
+      return url.href;
+    }
+    const platforms = {
+      instagram: ["instagram.com"],
+      facebook: ["facebook.com", "fb.com"],
+      linkedin: ["linkedin.com"],
+      tiktok: ["tiktok.com"],
+      youtube: ["youtube.com", "youtu.be"]
+    };
+    const allowed = platforms[platform] || [];
+    if (!allowed.some((domain) => host === domain || host.endsWith("." + domain))) return "";
+    const path = url.pathname.replace(/\/+$/, "");
+    if (!path || path === "/") return "";
+    if (platform === "instagram" && /^\/(p|reel|stories|explore|accounts)\b/i.test(path)) return "";
+    if (platform === "tiktok" && !/^\/@[^/]+/i.test(path)) return "";
+    return url.origin + path;
+  } catch (_) {
+    return "";
+  }
+}
+
+function responseOutputText(response) {
+  const chunks = [];
+  for (const item of response?.output || []) {
+    if (item.type !== "message") continue;
+    for (const content of item.content || []) {
+      if (content.type === "output_text" && typeof content.text === "string") chunks.push(content.text);
+    }
+  }
+  return chunks.join("\n").trim();
+}
+
+function responseSearchSources(response) {
+  const sources = [];
+  const seen = new Set();
+  for (const item of response?.output || []) {
+    if (item.type !== "web_search_call") continue;
+    for (const source of item.action?.sources || []) {
+      const url = normalizeResearchUrl(source.url, "website") || normalizeResearchUrl(source.url, "facebook") ||
+        normalizeResearchUrl(source.url, "instagram") || normalizeResearchUrl(source.url, "linkedin") ||
+        normalizeResearchUrl(source.url, "tiktok") || normalizeResearchUrl(source.url, "youtube");
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      sources.push({
+        title: String(source.title || source.url || "Fonte consultada").slice(0, 180),
+        url,
+        evidence: "Fonte recuperada pela ferramenta de busca da OpenAI."
+      });
+    }
+  }
+  return sources.slice(0, 40);
+}
+
+function openAiResearchSchema() {
+  const status = { type: "string", enum: ["found", "not_found", "uncertain"] };
+  const sourceSchema = {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      title: { type: "string" },
+      url: { type: "string" },
+      evidence: { type: "string" }
+    },
+    required: ["title", "url", "evidence"]
+  };
+  const businessSchema = {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      business_id: { type: "string" },
+      match_confidence: { type: "string", enum: ["high", "medium", "low"] },
+      summary: { type: "string" },
+      website_status: status,
+      website_url: { type: "string" },
+      instagram_status: status,
+      instagram_url: { type: "string" },
+      facebook_status: status,
+      facebook_url: { type: "string" },
+      linkedin_status: status,
+      linkedin_url: { type: "string" },
+      tiktok_status: status,
+      tiktok_url: { type: "string" },
+      youtube_status: status,
+      youtube_url: { type: "string" },
+      sources: { type: "array", items: sourceSchema }
+    },
+    required: [
+      "business_id", "match_confidence", "summary",
+      "website_status", "website_url",
+      "instagram_status", "instagram_url",
+      "facebook_status", "facebook_url",
+      "linkedin_status", "linkedin_url",
+      "tiktok_status", "tiktok_url",
+      "youtube_status", "youtube_url", "sources"
+    ]
+  };
+  return {
+    type: "json_schema",
+    name: "prospector_web_research",
+    strict: true,
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { businesses: { type: "array", items: businessSchema } },
+      required: ["businesses"]
+    }
+  };
+}
+
+function validateResearchEntry(entry, record) {
+  const urls = {
+    website: normalizeResearchUrl(entry.website_url, "website"),
+    instagram: normalizeResearchUrl(entry.instagram_url, "instagram"),
+    facebook: normalizeResearchUrl(entry.facebook_url, "facebook"),
+    linkedin: normalizeResearchUrl(entry.linkedin_url, "linkedin"),
+    tiktok: normalizeResearchUrl(entry.tiktok_url, "tiktok"),
+    youtube: normalizeResearchUrl(entry.youtube_url, "youtube")
+  };
+  const statuses = {};
+  for (const key of Object.keys(urls)) {
+    const rawStatus = entry[key + "_status"];
+    statuses[key] = urls[key] ? "found" : rawStatus === "not_found" ? "not_found" : "uncertain";
+  }
+  const seen = new Set();
+  const sources = [];
+  for (const source of Array.isArray(entry.sources) ? entry.sources : []) {
+    const url = normalizeResearchUrl(source.url, "website") || normalizeResearchUrl(source.url, "facebook") ||
+      normalizeResearchUrl(source.url, "instagram") || normalizeResearchUrl(source.url, "linkedin") ||
+      normalizeResearchUrl(source.url, "tiktok") || normalizeResearchUrl(source.url, "youtube");
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    sources.push({
+      title: String(source.title || "Fonte consultada").slice(0, 180),
+      url,
+      evidence: String(source.evidence || "").slice(0, 300)
+    });
+  }
+  for (const source of responseSearchSources(record.__searchResponse || {})) {
+    if (!seen.has(source.url) && sources.length < 8) {
+      seen.add(source.url);
+      sources.push(source);
+    }
+  }
+  return {
+    website: urls.website,
+    instagram: urls.instagram,
+    facebook: urls.facebook,
+    linkedin: urls.linkedin,
+    tiktok: urls.tiktok,
+    youtube: urls.youtube,
+    statuses,
+    sources: sources.slice(0, 8),
+    matchConfidence: ["high", "medium", "low"].includes(entry.match_confidence) ? entry.match_confidence : "low",
+    summary: String(entry.summary || "").slice(0, 600)
+  };
+}
+
+async function researchBusinessesWithOpenAI(records, city, state) {
+  const apiKey = readSecret("OPENAI_API_KEY");
+  if (!apiKey) {
+    return {
+      status: "not_configured",
+      researchedCount: 0,
+      eligibleCount: records.length,
+      searchCalls: 0,
+      model: "",
+      message: "Integração preparada. Adicione OPENAI_API_KEY nas variáveis do Netlify com escopo Functions e publique novamente."
+    };
+  }
+  if (!records.length) {
+    return { status: "no_results", researchedCount: 0, eligibleCount: 0, searchCalls: 0, model: "" };
+  }
+
+  const model = readSecret("OPENAI_MODEL") || "gpt-6.2-astra";
+  const candidates = records.slice(0, MAX_RESULTS).map((record, index) => ({
+    business_id: String(index),
+    name: String(record.name || "").slice(0, 140),
+    category: String(record.category || record.segment || "").slice(0, 100),
+    city: String(record.city || city || "").slice(0, 100),
+    state: String(record.state || state || "").slice(0, 60),
+    address: String(record.address || "").slice(0, 180),
+    existing_website: String(record.website || ""),
+    existing_instagram: String(record.instagram || "")
+  }));
+  const input = [
+    "Você é um pesquisador de presença digital de empresas brasileiras para um CRM comercial.",
+    "Pesquise cada empresa da lista usando a busca web ao vivo. Faça no máximo UMA chamada de busca por empresa, sempre procurando pelo nome exato junto com cidade e estado. Não use memória interna como prova.",
+    "Identifique somente o site oficial e perfis sociais que correspondam à mesma empresa e localidade. Prefira o site oficial; use links sociais do próprio site ou perfis com nome, cidade, endereço ou categoria compatíveis.",
+    "Não confunda homônimos. Se não puder vincular o resultado com segurança, marque uncertain e deixe a URL vazia.",
+    "Use found somente quando tiver uma URL direta e evidência razoável. Use not_found somente quando a busca foi executada e não encontrou correspondência confiável. Isso significa não localizado na busca, não que a empresa definitivamente não possua o canal.",
+    "Nunca invente domínios, usernames, URLs ou CNPJs. Não retorne páginas de busca como se fossem sites oficiais. Para cada achado, inclua fontes consultadas com URL e explique em poucas palavras o que sustentam.",
+    "Não tente determinar se o Instagram está ativo, a frequência de publicações ou o conteúdo do link na bio; esta pesquisa não valida isso.",
+    "Devolva exatamente um objeto por business_id da lista, preservando o ID. Use strings vazias quando uma URL não for confirmada.",
+    "Empresas para pesquisar:",
+    JSON.stringify(candidates)
+  ].join("\n\n");
+
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + apiKey,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        model,
+        store: false,
+        max_output_tokens: 5000,
+        max_tool_calls: candidates.length,
+        reasoning: { effort: "low" },
+        tools: [{
+          type: "web_search",
+          search_context_size: "medium",
+          user_location: {
+            type: "approximate",
+            city: city || null,
+            region: state || null,
+            country: "BR",
+            timezone: "America/Sao_Paulo"
+          }
+        }],
+        tool_choice: "required",
+        include: ["web_search_call.action.sources"],
+        text: { format: openAiResearchSchema() },
+        input
+      }),
+      signal: AbortSignal.timeout(22000)
+    });
+
+    if (!response.ok) {
+      const status = response.status;
+      const message = status === 401
+        ? "A chave OpenAI foi recusada. Confira OPENAI_API_KEY no Netlify."
+        : status === 429
+          ? "A OpenAI limitou a solicitação ou não há crédito disponível. Confira o uso e o faturamento da API."
+          : "A pesquisa OpenAI falhou (HTTP " + status + "). Os resultados do OpenStreetMap foram mantidos.";
+      return { status: status === 429 ? "rate_limited" : "error", researchedCount: 0, eligibleCount: records.length, searchCalls: 0, model, message };
+    }
+
+    const payload = await response.json();
+    const outputText = responseOutputText(payload);
+    let parsed;
+    try { parsed = JSON.parse(outputText); }
+    catch (_) {
+      return { status: "invalid_response", researchedCount: 0, eligibleCount: records.length, searchCalls: 0, model, message: "A OpenAI respondeu, mas o resultado não pôde ser interpretado. A busca original foi preservada." };
+    }
+    const entries = Array.isArray(parsed?.businesses) ? parsed.businesses : [];
+    const byId = new Map(entries.map((entry) => [String(entry.business_id), entry]));
+    const searchCalls = (payload.output || []).filter((item) => item.type === "web_search_call").length;
+    const enriched = records.map((record, index) => {
+      const entry = byId.get(String(index));
+      if (!entry) return { ...record, webResearch: { status: "not_completed", message: "A IA não retornou análise para esta empresa." } };
+      const validated = validateResearchEntry(entry, { __searchResponse: payload });
+      const website = record.website || validated.website;
+      const instagram = record.instagram || validated.instagram;
+      const facebook = record.facebook || validated.facebook;
+      const linkedin = record.linkedin || validated.linkedin;
+      const tiktok = record.tiktok || validated.tiktok;
+      const youtube = record.youtube || validated.youtube;
+      const sourceNotes = validated.sources.slice(0, 5).map((source) => source.title + ": " + source.url);
+      const notes = [
+        record.notes || "",
+        "Pesquisa de presença digital com OpenAI Web Search.",
+        validated.summary ? "Resumo da análise: " + validated.summary : "",
+        website && !record.website ? "Site identificado pela pesquisa web: " + website : "",
+        instagram && !record.instagram ? "Instagram identificado pela pesquisa web: " + instagram : "",
+        facebook && !record.facebook ? "Facebook identificado pela pesquisa web: " + facebook : "",
+        sourceNotes.length ? "Fontes da pesquisa web:\n" + sourceNotes.join("\n") : ""
+      ].filter(Boolean).join("\n");
+      return {
+        ...record,
+        website,
+        instagram,
+        facebook,
+        linkedin,
+        tiktok,
+        youtube,
+        websiteStatus: website ? "yes" : (record.websiteStatus || "unknown"),
+        source: [record.source, "OpenAI Web Search"].filter(Boolean).join(" + "),
+        notes,
+        webResearch: {
+          status: "completed",
+          matchConfidence: validated.matchConfidence,
+          summary: validated.summary,
+          websiteStatus: record.website ? "found" : validated.statuses.website,
+          instagramStatus: record.instagram ? "found" : validated.statuses.instagram,
+          facebookStatus: record.facebook ? "found" : validated.statuses.facebook,
+          linkedinStatus: record.linkedin ? "found" : validated.statuses.linkedin,
+          tiktokStatus: record.tiktok ? "found" : validated.statuses.tiktok,
+          youtubeStatus: record.youtube ? "found" : validated.statuses.youtube,
+          bioLinkStatus: "not_checked",
+          socialActivityStatus: "not_checked",
+          sources: validated.sources,
+          searchedAt: new Date().toISOString()
+        },
+        collectedAt: new Date().toISOString()
+      };
+    });
+
+    return {
+      status: "completed",
+      researchedCount: enriched.filter((item) => item.webResearch?.status === "completed").length,
+      eligibleCount: records.length,
+      searchCalls,
+      estimatedSearchToolCostUsd: Number((searchCalls * 0.01).toFixed(4)),
+      model,
+      message: "A busca web foi executada. Perfis e sites encontrados incluem fontes; itens não localizados ainda precisam de revisão."
+    , results: enriched };
+  } catch (error) {
+    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+    return {
+      status: timedOut ? "timeout" : "error",
+      researchedCount: 0,
+      eligibleCount: records.length,
+      searchCalls: 0,
+      model,
+      message: timedOut
+        ? "A pesquisa OpenAI excedeu o tempo limite. Os resultados originais foram preservados."
+        : "Não foi possível completar a pesquisa OpenAI. Os resultados originais foram preservados."
+    };
+  }
+}
+
 function classifyBusiness(record) {
   const websiteFound = Boolean(record.website);
   const instagramFound = Boolean(record.instagram);
@@ -675,25 +1009,32 @@ function classifyBusiness(record) {
   const sourceLabel = String(record.source || "").toLowerCase();
   const osmWasConsulted = sourceLabel.includes("openstreetmap");
   const siteWasScanned = sourceLabel.includes("site público") || sourceLabel.includes("site publico");
-  const missingDigitalStatus = siteWasScanned
-    ? "not_found_on_site"
-    : osmWasConsulted ? "not_listed_in_osm" : "not_checked";
+  const webWasSearched = record.webResearch?.status === "completed";
+  const missingDigitalStatus = webWasSearched
+    ? "not_found_in_web_search"
+    : siteWasScanned
+      ? "not_found_on_site"
+      : osmWasConsulted ? "not_listed_in_osm" : "not_checked";
   const opportunities = [];
 
   if (!websiteFound) opportunities.push({
     service: "site",
     title: "Avaliar criação de site",
-    reason: osmWasConsulted
-      ? "Nenhum site consta no OpenStreetMap; pesquise o nome da empresa e confirme antes da abordagem."
-      : "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
+    reason: webWasSearched && record.webResearch.websiteStatus === "not_found"
+      ? "A busca web não identificou um site oficial confiável. Confirme manualmente antes de abordar."
+      : osmWasConsulted
+        ? "Nenhum site consta no OpenStreetMap; pesquise o nome da empresa e confirme antes da abordagem."
+        : "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
     confidence: "needs_review"
   });
   if (!instagramFound) opportunities.push({
     service: "social",
     title: "Avaliar Instagram e presença social",
-    reason: osmWasConsulted && !siteWasScanned
-      ? "O Instagram não consta no OpenStreetMap; pesquise o nome da empresa antes de concluir que não possui perfil."
-      : "Nenhum Instagram foi identificado nas fontes consultadas; confirme manualmente se há perfil e se está ativo.",
+    reason: webWasSearched && record.webResearch.instagramStatus === "not_found"
+      ? "A busca web não identificou um Instagram confiável para esta empresa. Confirme manualmente se há perfil."
+      : osmWasConsulted && !siteWasScanned
+        ? "O Instagram não consta no OpenStreetMap; pesquise o nome da empresa antes de concluir que não possui perfil."
+        : "Nenhum Instagram foi identificado nas fontes consultadas; confirme manualmente se há perfil e se está ativo.",
     confidence: "needs_review"
   });
   if (instagramFound) opportunities.push({
@@ -703,15 +1044,20 @@ function classifyBusiness(record) {
     confidence: "needs_review"
   });
 
+  const statusFor = (key, found) => {
+    if (found) return "found";
+    if (webWasSearched) return record.webResearch[key + "Status"] === "not_found" ? missingDigitalStatus : "not_identified";
+    return missingDigitalStatus;
+  };
   return {
     ...record,
     digitalPresence: {
-      website: websiteFound ? "found" : osmWasConsulted ? "not_listed_in_osm" : "not_checked",
-      instagram: instagramFound ? "found" : missingDigitalStatus,
-      facebook: facebookFound ? "found" : missingDigitalStatus,
-      linkedin: linkedinFound ? "found" : missingDigitalStatus,
-      tiktok: tiktokFound ? "found" : missingDigitalStatus,
-      youtube: youtubeFound ? "found" : missingDigitalStatus,
+      website: statusFor("website", websiteFound),
+      instagram: statusFor("instagram", instagramFound),
+      facebook: statusFor("facebook", facebookFound),
+      linkedin: statusFor("linkedin", linkedinFound),
+      tiktok: statusFor("tiktok", tiktokFound),
+      youtube: statusFor("youtube", youtubeFound),
       bioLink: "not_checked",
       socialActivity: "not_checked",
       frequentPosting: "not_checked"
@@ -740,9 +1086,12 @@ export default async (request) => {
     return jsonResponse({
       ok: true,
       configured: true,
-      provider: "OpenStreetMap Overpass + crawler próprio",
+      provider: "OpenStreetMap Overpass + crawler próprio + OpenAI Web Search opcional",
       paidApiRequired: false,
-      directUrlCrawling: true
+      directUrlCrawling: true,
+      openAiWebSearchConfigured: Boolean(readSecret("OPENAI_API_KEY")),
+      openAiModel: readSecret("OPENAI_MODEL") || "gpt-6.2-astra",
+      openAiMaxSearchCalls: MAX_RESULTS
     });
   }
   if (request.method !== "POST") return jsonResponse({ error: "Método não permitido." }, 405);
@@ -759,6 +1108,7 @@ export default async (request) => {
   const directUrls = Array.isArray(body?.urls)
     ? body.urls.map((value) => String(value || "").trim()).filter(Boolean).slice(0, MAX_RESULTS)
     : [];
+  const enableAiResearch = body?.enableAiResearch !== false;
 
   if (!directUrls.length && !city) {
     return jsonResponse({ error: "Informe uma cidade para pesquisar negócios no OpenStreetMap." }, 400);
@@ -809,17 +1159,38 @@ export default async (request) => {
       const registryByCnpj = new Map(registryOnly.map((item) => [item.cnpj, item]));
       results = results.map((item) => registryByCnpj.get(item.cnpj) || item);
     }
+
+    let aiResearch;
+    if (!enableAiResearch) {
+      aiResearch = { status: "skipped_by_user", researchedCount: 0, eligibleCount: results.length, searchCalls: 0, model: "", message: "Pesquisa com IA desativada nesta pesquisa." };
+    } else if (!readSecret("OPENAI_API_KEY")) {
+      aiResearch = { status: "not_configured", researchedCount: 0, eligibleCount: results.length, searchCalls: 0, model: "", message: "Integração preparada. Adicione OPENAI_API_KEY nas variáveis do Netlify com escopo Functions e publique novamente." };
+    } else {
+      const researched = await researchBusinessesWithOpenAI(results, city, state);
+      aiResearch = {
+        status: researched.status,
+        researchedCount: researched.researchedCount,
+        eligibleCount: researched.eligibleCount,
+        searchCalls: researched.searchCalls,
+        estimatedSearchToolCostUsd: researched.estimatedSearchToolCostUsd || 0,
+        model: researched.model || "",
+        message: researched.message || ""
+      };
+      if (Array.isArray(researched.results)) results = researched.results;
+    }
+
     results = results.map(classifyBusiness);
 
     return jsonResponse({
       ok: true,
-      provider,
+      provider: aiResearch.status === "completed" ? provider + " + OpenAI Web Search" : provider,
       query: query || null,
       location: [city, state].filter(Boolean).join(" / "),
       candidateCount: directUrls.length || results.length,
       pagesSkipped: skipped.length,
       totalFound: results.length,
       results,
+      aiResearch,
       skipped: skipped.slice(0, 8),
       attribution: "© OpenStreetMap contributors — ODbL",
       notice: "Dados de estabelecimentos cadastrados no OpenStreetMap e, quando permitido, enriquecidos com informações dos sites públicos. Revise antes de cadastrar."
