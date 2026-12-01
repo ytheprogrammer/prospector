@@ -847,7 +847,7 @@ async function researchBusinessesWithOpenAI(records, city, state) {
   }
 
   const model = readSecret("OPENAI_MODEL") || "gpt-6.2-astra";
-  const candidates = records.slice(0, MAX_RESULTS).map((record, index) => ({
+  const candidates = records.map((record, index) => ({
     business_id: String(index),
     name: String(record.name || "").slice(0, 140),
     category: String(record.category || record.segment || "").slice(0, 100),
@@ -855,8 +855,21 @@ async function researchBusinessesWithOpenAI(records, city, state) {
     state: String(record.state || state || "").slice(0, 60),
     address: String(record.address || "").slice(0, 180),
     existing_website: String(record.website || ""),
-    existing_instagram: String(record.instagram || "")
-  }));
+    existing_instagram: String(record.instagram || ""),
+    existing_facebook: String(record.facebook || "")
+  })).filter((record) => !record.existing_website || !record.existing_instagram || !record.existing_facebook)
+    .slice(0, MAX_RESULTS);
+  if (!candidates.length) {
+    return {
+      status: "nothing_missing",
+      researchedCount: 0,
+      eligibleCount: 0,
+      searchCalls: 0,
+      model,
+      message: "Os resultados já possuem site, Instagram e Facebook cadastrados; nenhuma busca adicional foi necessária.",
+      results: records
+    };
+  }
   const input = [
     "Você é um pesquisador de presença digital de empresas brasileiras para um CRM comercial.",
     "Pesquise cada empresa da lista usando a busca web ao vivo. Faça no máximo UMA chamada de busca por empresa, sempre procurando pelo nome exato junto com cidade e estado. Não use memória interna como prova.",
@@ -925,7 +938,7 @@ async function researchBusinessesWithOpenAI(records, city, state) {
     const searchCalls = (payload.output || []).filter((item) => item.type === "web_search_call").length;
     const enriched = records.map((record, index) => {
       const entry = byId.get(String(index));
-      if (!entry) return { ...record, webResearch: { status: "not_completed", message: "A IA não retornou análise para esta empresa." } };
+      if (!entry) return record;
       const validated = validateResearchEntry(entry, { __searchResponse: payload });
       const website = record.website || validated.website;
       const instagram = record.instagram || validated.instagram;
