@@ -97,7 +97,7 @@ async function fetchPublic(urlInput, maxBytes) {
     const response = await fetch(current.href, {
       method: "GET",
       redirect: "manual",
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(5000),
       headers: {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.2"
@@ -347,7 +347,7 @@ async function discoverUrls(query, city, state, limit, apiKey) {
   });
   const response = await fetch("https://api.search.brave.com/res/v1/web/search?" + params.toString(), {
     headers: { "X-Subscription-Token": apiKey, "Accept": "application/json" },
-    signal: AbortSignal.timeout(9000)
+    signal: AbortSignal.timeout(8000)
   });
   if (response.status === 401 || response.status === 403) throw new Error("A chave da Brave Search API é inválida ou não tem acesso.");
   if (response.status === 429) throw new Error("Limite da Brave Search API atingido. Aguarde antes de pesquisar novamente.");
