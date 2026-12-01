@@ -153,3 +153,8 @@ Opcionalmente, configure OPENAI_MODEL para trocar o modelo. O padrão utilizado 
 - A chave nunca é enviada à interface web; somente a Netlify Function acessa OPENAI_API_KEY.
 
 A ferramenta Web Search é cobrada por chamadas de busca, além dos tokens de entrada/saída do modelo. A documentação de preços consultada informa US$ 10 por 1.000 chamadas de busca (aprox. US$ 0,01 por chamada); o valor final dos tokens depende do modelo e do volume de conteúdo recuperado. Veja [preços oficiais](https://developers.openai.com/api/docs/pricing) e [guia oficial de Web Search](https://developers.openai.com/api/docs/guides/tools-web-search).
+
+
+### Segurança antes de ativar a chave
+
+O site atual é público e a função de prospecção é uma rota acessível pela internet. OPENAI_API_KEY não é enviada ao navegador, mas qualquer visitante que consiga chamar a rota pode tentar consumir a integração. O rate limiting da função é uma barreira operacional, não autenticação. Antes de cadastrar uma chave com créditos, proteja o site por senha/SSO no Netlify ou implemente autenticação própria para os usuários autorizados.
