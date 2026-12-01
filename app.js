@@ -440,6 +440,8 @@
         '</p><small>As fontes ficam disponíveis dentro de cada cartão. Não há verificação automática do link na bio ou de atividade recente.</small></div>';
     } else if (aiResearch.status === "not_configured") {
       aiBanner = '<div class="crawl-ai-banner is-pending"><strong>Integração OpenAI preparada — aguardando chave</strong><p>Adicione OPENAI_API_KEY no Netlify com escopo Functions e publique um novo deploy para ativar a pesquisa na internet.</p></div>';
+    } else if (aiResearch.status === "nothing_missing") {
+      aiBanner = '<div class="crawl-ai-banner is-ready"><strong>Nenhuma busca adicional necessária</strong><p>Os resultados já tinham site, Instagram e Facebook identificados nas fontes coletadas.</p></div>';
     } else if (aiResearch.status === "skipped_by_user") {
       aiBanner = '<div class="crawl-ai-banner is-muted"><strong>Pesquisa com IA desativada</strong><p>Esta pesquisa usou apenas as fontes abertas já configuradas.</p></div>';
     } else if (aiResearch.status && aiResearch.status !== "no_results") {
