@@ -119,7 +119,7 @@
                   <label class="field full"><span>URLs públicas para rastrear (opcional)</span><textarea id="directUrls" rows="3" placeholder="Cole até 8 URLs, uma por linha. Ex.: https://empresa.com.br"></textarea><small class="field-help">Com URLs informadas, analisa os sites diretamente. Sem URLs, procura negócios no OpenStreetMap. Quando encontra um CNPJ publicado no site, tenta complementar dados cadastrais pela BrasilAPI, sem chave própria.</small></label>
                   <label class="ai-research-toggle">
                     <input id="enableAiResearch" type="checkbox" checked>
-                    <span><strong>Pesquisar presença digital com IA (OpenAI)</strong><small>Quando OPENAI_API_KEY estiver configurada, a IA pesquisará site e perfis públicos, com até 8 chamadas de busca por pesquisa. A cobrança de tokens é adicional.</small></span>
+                    <span><strong>Pesquisar presença digital com IA (OpenAI)</strong><small>Quando OPENAI_API_KEY estiver configurada, a IA pesquisará site e perfis públicos, com até 8 chamadas de busca por pesquisa. A cobrança de tokens é adicional. Antes de adicionar a chave, proteja este site com senha ou login: a função é acessível pela internet e rate limiting não substitui autenticação.</small></span>
                   </label>
                 </div>
                 <div class="search-actions"><button class="button button-primary" id="runProspecting" type="submit">⌕ Pesquisar e coletar dados</button><span>Até 8 empresas por pesquisa. Os dados são revisados antes do cadastro.</span></div>
