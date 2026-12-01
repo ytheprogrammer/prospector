@@ -223,7 +223,10 @@
     }
     byId("leadTableBody").innerHTML = filtered.map(function (lead) {
       const recs = recommendedProducts(lead);
-      const tags = recs.length ? productNames(recs).map(function (name) { return '<span class="tag">' + escapeHtml(name) + '</span>'; }).join("") : '<span class="tag">Analisar oportunidade</span>';
+      const productTags = recs.map(function (key) { return '<span class="tag">' + escapeHtml(SERVICES[key] ? SERVICES[key].name : key) + '</span>'; });
+      const hintValues = Array.isArray(lead.opportunityHints) ? lead.opportunityHints : String(lead.opportunityHints || "").split("|").map(function (value) { return value.trim(); }).filter(Boolean);
+      const hintTags = hintValues.map(function (value) { return '<span class="tag tag-review">Avaliar: ' + escapeHtml(value) + '</span>'; });
+      const tags = productTags.concat(hintTags).join("") || '<span class="tag">Analisar oportunidade</span>';
       return '<tr><td><div class="table-company"><div class="company-avatar">' + escapeHtml((lead.name || "?").slice(0, 1).toUpperCase()) + '</div><div><strong>' + escapeHtml(lead.name) + '</strong><small>' + escapeHtml(lead.segment || lead.phone || lead.email || "Sem contato informado") + '</small></div></div></td><td>' + escapeHtml([lead.city, lead.state].filter(Boolean).join(" / ") || "—") + '</td><td><div class="opportunity-tags">' + tags + '</div></td><td><span class="status-pill ' + statusClass(lead.status) + '">' + labelForStatus(lead.status) + '</span></td><td>' + dateLabel(lead.followUp) + '</td><td><button class="row-action" data-edit="' + escapeHtml(lead.id) + '" aria-label="Editar lead">···</button></td></tr>';
     }).join("");
   }
@@ -332,6 +335,88 @@
       const contacts = [];
       if (item.phone) contacts.push('<span>☎ ' + escapeHtml(item.phone) + '</span>');
       if (item.email) contacts.push('<span>✉ ' + escapeHtml(item.email) + '</span>');
+      if (!contacts.length) contacts.push('<span>Sem telefone/e-mail detectado</span>');
+      const profileLinks = [
+        ["Instagram", item.instagram], ["Facebook", item.facebook], ["LinkedIn", item.linkedin],
+        ["TikTok", item.tiktok], ["YouTube", item.youtube]
+      ].filter(function (entry) { return Boolean(entry[1]); }).map(function (entry) {
+        return '<a class="crawl-profile-link" href="' + escapeHtml(entry[1]) + '" target="_blank" rel="noopener noreferrer">' + entry[0] + ' ↗</a>';
+      }).join("");
+      const presence = item.digitalPresence || {};
+      const statusFor = function (key, detected) {
+        if (presence[key]) return presence[key];
+        return detected ? "found" : "not_identified";
+      };
+      const statusLabel = function (value) {
+        if (value === "found") return '<span class="presence-state is-found">Encontrado</span>';
+        if (value === "not_checked") return '<span class="presence-state is-unverified">Não verificado</span>';
+        return '<span class="presence-state is-missing">Não localizado</span>';
+      };
+      const statusRows = [
+        ["Site", statusFor("website", item.website)],
+        ["Instagram", statusFor("instagram", item.instagram)],
+        ["Facebook", statusFor("facebook", item.facebook)],
+        ["Link na bio", presence.bioLink || "not_checked"],
+        ["Atividade / frequência de posts", presence.socialActivity || "not_checked"]
+      ].map(function (entry) {
+        return '<div class="presence-row"><span>' + entry[0] + '</span>' + statusLabel(entry[1]) + '</div>';
+      }).join("");
+      const opportunities = Array.isArray(item.opportunities) ? item.opportunities : [];
+      const opportunitiesHtml = opportunities.length
+        ? opportunities.map(function (opportunity) {
+            return '<div class="crawl-opportunity"><strong>' + escapeHtml(opportunity.title || "Oportunidade para avaliar") + '</strong><small>' +
+              escapeHtml(opportunity.reason || "Revise este sinal antes de abordar a empresa.") + '</small></div>';
+          }).join("")
+        : '<p class="crawl-no-opportunity">Nenhuma oportunidade específica identificada automaticamente.</p>';
+      const companyRegistry = item.legalName
+        ? '<div class="crawl-registry"><strong>' + escapeHtml(item.tradeName || item.legalName) + '</strong><small>' +
+          escapeHtml(item.legalName) + (item.cnpjStatus ? ' · Situação: ' + escapeHtml(item.cnpjStatus) : '') +
+          (item.cnae ? '<br>Atividade: ' + escapeHtml(item.cnae) : '') +
+          (item.cnpj ? '<br>CNPJ: ' + escapeHtml(item.cnpj) : '') + '</small></div>'
+        : '';
+      const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
+      const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
+      const primaryLabel = item.website || "Site não listado · abrir registro público";
+      return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">' + sourceLabel + '</span></div>' +
+        '<h3>' + escapeHtml(item.name || "Empresa encontrada") + '</h3>' +
+        '<a class="crawl-domain" href="' + escapeHtml(primaryUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(primaryLabel) + ' ↗</a>' +
+        (item.category ? '<p class="crawl-category">Categoria: ' + escapeHtml(item.category) + '</p>' : '') +
+        '<div class="crawl-contact">' + contacts.join("") + '</div>' +
+        (profileLinks ? '<div class="crawl-profile-links">' + profileLinks + '</div>' : '') +
+        '<section class="crawl-classification"><div class="crawl-section-title">Presença digital identificada</div>' + statusRows + '</section>' +
+        '<section class="crawl-opportunities"><div class="crawl-section-title">Oportunidades para avaliar</div>' + opportunitiesHtml + '</section>' +
+        companyRegistry +
+        (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
+        (item.notes ? '<details class="crawl-details"><summary>Ver detalhes e fontes coletadas</summary><p>' + escapeHtml(item.notes) + '</p></details>' : '') +
+        '<div class="crawl-card-actions"><a href="' + escapeHtml(item.sourceUrl || item.website || "#") + '" target="_blank" rel="noopener noreferrer" class="crawl-source-link">Ver registro de origem</a>' +
+        '<button type="button" class="button ' + (saved ? 'button-secondary' : 'button-primary') + '" data-save-crawl="' + index + '" ' + (saved ? 'disabled' : '') + '>' +
+        (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
+    });
+    output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
+      ' empresa(s) encontrada(s)</strong><p>Dados classificados automaticamente. Confirme os itens não localizados antes de abordar.</p></div><span>' +
+      escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
+      (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
+      (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
+  }
+
+
+    crawlResults = Array.isArray(payload.results) ? payload.results : [];
+    const output = byId("crawlResults");
+    output.hidden = false;
+    if (!crawlResults.length) {
+      output.innerHTML = '<div class="crawl-empty"><strong>Nenhuma empresa foi encontrada nesta pesquisa.</strong><p>' +
+        escapeHtml(payload.message || "Tente outro termo ou informe URLs públicas para rastrear.") + '</p></div>';
+      return;
+    }
+    const cards = crawlResults.map(function (item, index) {
+      const saved = leads.some(function (lead) {
+        const sameWebsite = lead.website && item.website && lead.website.replace(/\/$/, "") === item.website.replace(/\/$/, "");
+        const sameSource = item.sourceUrl && lead.sourceUrl && lead.sourceUrl === item.sourceUrl;
+        return sameWebsite || sameSource;
+      });
+      const contacts = [];
+      if (item.phone) contacts.push('<span>☎ ' + escapeHtml(item.phone) + '</span>');
+      if (item.email) contacts.push('<span>✉ ' + escapeHtml(item.email) + '</span>');
       if (item.instagram) contacts.push('<span>◎ Instagram vinculado</span>');
       if (!contacts.length) contacts.push('<span>Sem telefone/e-mail detectado</span>');
       const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
@@ -373,7 +458,11 @@
       item.address ? "Endereço publicado: " + item.address : "",
       "Coletado em: " + new Date(item.collectedAt || Date.now()).toLocaleString("pt-BR"),
       "Fonte original: " + (item.sourceUrl || item.website),
-      item.source ? "Origem dos dados: " + item.source : ""
+      item.source ? "Origem dos dados: " + item.source : "",
+      item.legalName ? "Razão social: " + item.legalName : "",
+      item.cnpj ? "CNPJ identificado: " + item.cnpj + (item.cnpjStatus ? " · Situação: " + item.cnpjStatus : "") : "",
+      item.cnae ? "Atividade cadastral: " + item.cnae : "",
+      Array.isArray(item.opportunities) && item.opportunities.length ? "Oportunidades para revisar:\n" + item.opportunities.map(function (opportunity) { return "- " + opportunity.title + ": " + opportunity.reason; }).join("\n") : ""
     ].filter(Boolean).join("\n");
     leads.unshift({
       id: id(), name: item.name || "Empresa sem nome identificado",
@@ -381,8 +470,9 @@
       state: state === "Outro" ? (item.state || "") : (item.state || state), phone: item.phone || "", email: item.email || "",
       instagram: item.instagram || "", website: item.website || "",
       sourceUrl: item.sourceUrl || item.website || "", websiteStatus: item.website ? "yes" : "unknown",
-      instagramActive: item.instagram ? "yes" : "unknown", bioLink: "unknown",
-      publishesFrequently: "unknown", status: "new", followUp: "", notes: notes,
+      instagramActive: "unknown", bioLink: "unknown",
+      publishesFrequently: "unknown", opportunityHints: (item.opportunities || []).map(function (opportunity) { return opportunity.title; }).join(" | "),
+      cnpj: item.cnpj || "", legalName: item.legalName || "", cnpjStatus: item.cnpjStatus || "", status: "new", followUp: "", notes: notes,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
     });
     saveLeads();
@@ -447,7 +537,7 @@
   }
 
   function exportCsv() {
-    const columns = ["name", "segment", "city", "state", "phone", "email", "instagram", "website", "sourceUrl", "websiteStatus", "instagramActive", "bioLink", "publishesFrequently", "status", "followUp", "notes"];
+    const columns = ["name", "segment", "city", "state", "phone", "email", "instagram", "website", "sourceUrl", "websiteStatus", "instagramActive", "bioLink", "publishesFrequently", "opportunityHints", "cnpj", "legalName", "cnpjStatus", "status", "followUp", "notes"];
     const lines = [columns.join(",")].concat(leads.map(function (lead) {
       return columns.map(function (column) { return csvCell(lead[column]); }).join(",");
     }));
@@ -500,7 +590,8 @@
           phone: item.phone || "", email: item.email || "", instagram: item.instagram || "", website: item.website || "", sourceUrl: item.sourceurl || "",
           websiteStatus: item.websitestatus || "unknown",
           instagramActive: item.instagramactive || "unknown", bioLink: item.biolink || "unknown",
-          publishesFrequently: item.publishesfrequently || "unknown",
+          publishesFrequently: item.publishesfrequently || "unknown", opportunityHints: item.opportunityhints || "",
+          cnpj: item.cnpj || "", legalName: item.legalname || "", cnpjStatus: item.cnpjstatus || "",
           status: STATUS[item.status] ? item.status : "new", followUp: item.followup || "", notes: item.notes || "",
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         });
