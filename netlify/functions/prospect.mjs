@@ -487,7 +487,7 @@ function mapOsmBusiness(element, city, state, query) {
     address,
     city: tags["addr:city"] || city,
     state: tags["addr:state"] || state,
-    websiteStatus: "unknown",
+    websiteStatus: website ? "yes" : "unknown",
     notes,
     collectedAt: new Date().toISOString(),
     source: "OpenStreetMap"
