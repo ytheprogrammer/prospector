@@ -338,38 +338,228 @@ function isSocialOrSearchHost(host) {
   return blocked.some((domain) => normalized === domain || normalized.endsWith("." + domain));
 }
 
-async function discoverUrls(query, city, state, limit, apiKey) {
-  const location = [city, state, "Brasil"].filter(Boolean).join(" ");
-  const searchQuery = [query, location, "empresa telefone contato"].filter(Boolean).join(" ");
-  const params = new URLSearchParams({
-    q: searchQuery, count: String(Math.min(20, Math.max(10, limit * 2))),
-    country: "BR", search_lang: "pt-br", text_decorations: "false", extra_snippets: "false"
-  });
-  const response = await fetch("https://api.search.brave.com/res/v1/web/search?" + params.toString(), {
-    headers: { "X-Subscription-Token": apiKey, "Accept": "application/json" },
-    signal: AbortSignal.timeout(8000)
-  });
-  if (response.status === 401 || response.status === 403) throw new Error("A chave da Brave Search API é inválida ou não tem acesso.");
-  if (response.status === 429) throw new Error("Limite da Brave Search API atingido. Aguarde antes de pesquisar novamente.");
-  if (!response.ok) throw new Error("A busca externa retornou HTTP " + response.status + ".");
-  const payload = await response.json();
-  const results = Array.isArray(payload?.web?.results) ? payload.web.results : [];
-  const urls = [];
-  const seen = new Set();
-  for (const item of results) {
-    if (!item?.url) continue;
-    try {
-      const url = new URL(item.url);
-      if (!["http:", "https:"].includes(url.protocol) || isSocialOrSearchHost(url.hostname)) continue;
-      const host = url.hostname.toLowerCase().replace(/^www\./, "");
-      if (seen.has(host)) continue;
-      seen.add(host);
-      // Search titles/snippets are not stored. Only the linked source page is crawled.
-      urls.push(url.href);
-      if (urls.length >= limit) break;
-    } catch (_) {}
+const OVERPASS_ENDPOINT = "https://ovp.dresel.systems/api-sa/interpreter";
+
+const BRAZIL_STATES = {
+  AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia",
+  CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás",
+  MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais",
+  PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí",
+  RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul",
+  RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo",
+  SE: "Sergipe", TO: "Tocantins"
+};
+
+function overpassEscape(value) {
+  return String(value || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r|\n/g, " ");
+}
+
+function selectorsForSegment(query, opportunityType) {
+  const text = String(query || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/clinica|odont|dentist|medic|saude|hospital|farmac|veterin/.test(text)) {
+    return [
+      'nwr["name"]["amenity"~"clinic|dentist|doctors|hospital|pharmacy|veterinary"](area.searchArea);',
+      'nwr["name"]["healthcare"](area.searchArea);',
+      'nwr["name"]["shop"="chemist"](area.searchArea);'
+    ];
   }
-  return urls;
+  if (/restaurante|restaurant|lanchonete|cafe|cafeteria|bar\b|pizzaria|padaria|food/.test(text)) {
+    return ['nwr["name"]["amenity"~"restaurant|cafe|fast_food|bar|pub|food_court|ice_cream"](area.searchArea);'];
+  }
+  if (/imobili|corretor|imovel|real estate/.test(text)) {
+    return ['nwr["name"]["office"~"estate_agent|property_management"](area.searchArea);'];
+  }
+  if (/salao|beleza|barbearia|cabeleire|estetica|cosmet/.test(text)) {
+    return ['nwr["name"]["shop"~"hairdresser|beauty|cosmetics|massage"](area.searchArea);'];
+  }
+  if (/hotel|pousada|hostel|hospedagem/.test(text)) {
+    return ['nwr["name"]["tourism"~"hotel|guest_house|hostel|motel"](area.searchArea);'];
+  }
+  if (/oficina|automot|mecanica|autopeca|carro/.test(text)) {
+    return [
+      'nwr["name"]["shop"~"car|car_repair|tyres|motorcycle"](area.searchArea);',
+      'nwr["name"]["craft"="car_repair"](area.searchArea);',
+      'nwr["name"]["amenity"="car_repair"](area.searchArea);'
+    ];
+  }
+  if (/loja|comercio|varejo|roupa|moda|mercado/.test(text)) {
+    return ['nwr["name"]["shop"](area.searchArea);'];
+  }
+  if (/escritorio|consultoria|contabilidade|advocacia|agencia|servico profissional/.test(text)) {
+    return ['nwr["name"]["office"](area.searchArea);'];
+  }
+  if (opportunityType === "no-site" || opportunityType === "social" || opportunityType === "no-instagram") {
+    return [
+      'nwr["name"]["shop"](area.searchArea);',
+      'nwr["name"]["office"](area.searchArea);',
+      'nwr["name"]["craft"](area.searchArea);',
+      'nwr["name"]["amenity"~"restaurant|cafe|clinic|dentist|doctors|pharmacy|veterinary|car_repair|beauty_salon"](area.searchArea);'
+    ];
+  }
+  return [
+    'nwr["name"]["shop"](area.searchArea);',
+    'nwr["name"]["office"](area.searchArea);',
+    'nwr["name"]["craft"](area.searchArea);',
+    'nwr["name"]["amenity"~"restaurant|cafe|bar|fast_food|clinic|dentist|doctors|pharmacy|veterinary|car_repair|school|bank|fuel"](area.searchArea);',
+    'nwr["name"]["healthcare"](area.searchArea);',
+    'nwr["name"]["tourism"~"hotel|guest_house|hostel"](area.searchArea);'
+  ];
+}
+
+function buildOverpassQuery(city, state, query, opportunityType, limit) {
+  const safeCity = overpassEscape(city);
+  const stateName = BRAZIL_STATES[state] || "";
+  let areaQuery = 'area["name"="' + safeCity + '"]["boundary"="administrative"]["admin_level"~"6|7|8"]->.searchArea;';
+  if (stateName) {
+    areaQuery = 'area["name"="' + overpassEscape(stateName) + '"]["boundary"="administrative"]["admin_level"="4"]->.stateArea;\n' +
+      'area(area.stateArea)["name"="' + safeCity + '"]["boundary"="administrative"]["admin_level"~"6|7|8"]->.searchArea;';
+  }
+  const selectors = selectorsForSegment(query, opportunityType);
+  return '[out:json][timeout:20];\n' + areaQuery + '\n(\n' + selectors.join("\n") +
+    '\n);\nout center ' + Math.min(80, Math.max(20, limit * 4)) + ';';
+}
+
+function normalizeWebsite(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const candidate = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
+  try {
+    const url = new URL(candidate);
+    if (!["http:", "https:"].includes(url.protocol) || isSocialOrSearchHost(url.hostname)) return "";
+    return url.origin + url.pathname.replace(/\/$/, "");
+  } catch (_) { return ""; }
+}
+
+function normalizeSocial(value, network) {
+  let raw = String(value || "").trim();
+  if (!raw) return "";
+  if (raw.startsWith("@")) raw = raw.slice(1);
+  const base = network === "instagram" ? "https://www.instagram.com/" :
+    network === "facebook" ? "https://www.facebook.com/" : "https://www.linkedin.com/";
+  if (!/^https?:\/\//i.test(raw)) raw = base + raw.replace(/^\/+/, "");
+  try {
+    const url = new URL(raw);
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    return url.href;
+  } catch (_) { return ""; }
+}
+
+function mapOsmBusiness(element, city, state, query) {
+  const tags = element.tags || {};
+  const center = element.center || {};
+  const lat = element.lat ?? center.lat;
+  const lon = element.lon ?? center.lon;
+  const osmUrl = "https://www.openstreetmap.org/" + element.type + "/" + element.id;
+  const address = [
+    [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(", "),
+    tags["addr:suburb"], tags["addr:city"], tags["addr:state"], tags["addr:postcode"]
+  ].filter(Boolean).join(" - ");
+  const website = normalizeWebsite(tags["contact:website"] || tags.website);
+  const phone = tags["contact:phone"] || tags.phone || tags["contact:mobile"] || "";
+  const email = tags["contact:email"] || tags.email || "";
+  const instagram = normalizeSocial(tags["contact:instagram"] || tags.instagram, "instagram");
+  const facebook = normalizeSocial(tags["contact:facebook"] || tags.facebook, "facebook");
+  const linkedin = normalizeSocial(tags["contact:linkedin"] || tags.linkedin, "linkedin");
+  const category = tags.shop || tags.office || tags.amenity || tags.healthcare || tags.craft || tags.tourism || tags.leisure || "empresa";
+  const coordinateLink = Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))
+    ? "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(lat) + "&mlon=" + encodeURIComponent(lon) + "#map=18/" + lat + "/" + lon
+    : "";
+  const notes = [
+    "Categoria no OpenStreetMap: " + category,
+    address ? "Endereço cadastrado: " + address : "",
+    website ? "Site listado no OpenStreetMap." : "Nenhum site listado no OpenStreetMap; isso não confirma que a empresa não tenha site.",
+    instagram ? "Instagram cadastrado no OpenStreetMap." : "Instagram não listado no OpenStreetMap; verificar manualmente.",
+    "Origem: OpenStreetMap contributors."
+  ].filter(Boolean).join("\n");
+  return {
+    name: tags.name || tags.brand || tags.operator || "Empresa sem nome identificado",
+    segment: query || category,
+    category,
+    website,
+    sourceUrl: osmUrl,
+    mapUrl: coordinateLink || osmUrl,
+    phone: String(phone),
+    email: String(email),
+    instagram,
+    facebook,
+    linkedin,
+    address,
+    city: tags["addr:city"] || city,
+    state: tags["addr:state"] || state,
+    websiteStatus: "unknown",
+    notes,
+    collectedAt: new Date().toISOString(),
+    source: "OpenStreetMap"
+  };
+}
+
+async function discoverBusinesses(city, state, query, opportunityType, limit) {
+  if (!city) throw new Error("Informe uma cidade. A busca gratuita do OpenStreetMap é feita por município para evitar consultas nacionais excessivas.");
+  const overpassQuery = buildOverpassQuery(city, state, query, opportunityType, limit);
+  const response = await fetch(OVERPASS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+      "User-Agent": USER_AGENT,
+      "Accept": "application/json"
+    },
+    body: new URLSearchParams({ data: overpassQuery }),
+    signal: AbortSignal.timeout(25000)
+  });
+  if (response.status === 429) throw new Error("O servidor gratuito do OpenStreetMap está ocupado. Aguarde um pouco e tente novamente.");
+  if (!response.ok) throw new Error("OpenStreetMap Overpass respondeu HTTP " + response.status + ".");
+  const payload = await response.json();
+  if (!Array.isArray(payload?.elements)) throw new Error("Resposta inesperada do OpenStreetMap.");
+  const records = [];
+  const seen = new Set();
+  for (const element of payload.elements) {
+    const record = mapOsmBusiness(element, city, state, query);
+    const key = record.name.toLowerCase() + "|" + (record.website || record.phone || record.sourceUrl);
+    if (!record.name || seen.has(key)) continue;
+    seen.add(key);
+    records.push(record);
+    if (records.length >= limit) break;
+  }
+  return records;
+}
+
+function isSocialOrSearchHost(host) {
+  const blocked = [
+    "instagram.com", "facebook.com", "fb.com", "linkedin.com", "tiktok.com",
+    "youtube.com", "youtu.be", "twitter.com", "x.com", "pinterest.com",
+    "google.com", "google.com.br", "bing.com", "search.brave.com",
+    "wa.me", "whatsapp.com", "linktr.ee", "linktree.com"
+  ];
+  const normalized = host.toLowerCase().replace(/^www\./, "");
+  return blocked.some((domain) => normalized === domain || normalized.endsWith("." + domain));
+}
+
+async function enrichOsmBusiness(record) {
+  if (!record.website) return record;
+  try {
+    const crawled = await fetchBusinessPage(record.website);
+    if (!crawled || crawled.skipped) {
+      return { ...record, notes: record.notes + "\nSite não enriquecido: " + (crawled?.reason || "não foi possível acessar o site.") };
+    }
+    return {
+      ...record,
+      name: record.name || crawled.name,
+      phone: record.phone || crawled.phone,
+      email: record.email || crawled.email,
+      instagram: record.instagram || crawled.instagram,
+      facebook: record.facebook || crawled.facebook,
+      linkedin: record.linkedin || crawled.linkedin,
+      address: record.address || crawled.address,
+      description: crawled.description,
+      website: crawled.website || record.website,
+      websiteStatus: "yes",
+      notes: record.notes + "\n\nDados adicionais extraídos do site público:\n" + (crawled.notes || ""),
+      source: "OpenStreetMap + site público",
+      collectedAt: new Date().toISOString()
+    };
+  } catch (error) {
+    return { ...record, notes: record.notes + "\nSite não enriquecido: " + (error?.message || "erro de coleta.") };
+  }
 }
 
 async function mapLimited(items, concurrency, worker) {
@@ -390,8 +580,11 @@ async function mapLimited(items, concurrency, worker) {
 export default async (request) => {
   if (request.method === "GET") {
     return jsonResponse({
-      ok: true, configured: Boolean(readSecret("BRAVE_SEARCH_API_KEY")),
-      directUrlCrawling: true, provider: "Brave Search API + crawler próprio"
+      ok: true,
+      configured: true,
+      provider: "OpenStreetMap Overpass + crawler próprio",
+      paidApiRequired: false,
+      directUrlCrawling: true
     });
   }
   if (request.method !== "POST") return jsonResponse({ error: "Método não permitido." }, 405);
@@ -402,53 +595,55 @@ export default async (request) => {
 
   const query = String(body?.query || "").trim().slice(0, 140);
   const city = String(body?.city || "").trim().slice(0, 100);
-  const state = String(body?.state || "").trim().slice(0, 30);
-  const limit = Math.min(MAX_RESULTS, Math.max(1, Number.parseInt(body?.limit, 10) || 6));
+  const state = String(body?.state || "").trim().slice(0, 30).toUpperCase();
+  const opportunityType = String(body?.opportunityType || "all").trim().slice(0, 30);
+  const limit = Math.min(MAX_RESULTS, Math.max(1, Number.parseInt(body?.limit, 10) || 8));
   const directUrls = Array.isArray(body?.urls)
     ? body.urls.map((value) => String(value || "").trim()).filter(Boolean).slice(0, MAX_RESULTS)
     : [];
-  if (!directUrls.length && !query) return jsonResponse({ error: "Informe um segmento ou pelo menos uma URL pública." }, 400);
+
+  if (!directUrls.length && !city) {
+    return jsonResponse({ error: "Informe uma cidade para pesquisar negócios no OpenStreetMap." }, 400);
+  }
 
   try {
-    let candidateUrls = directUrls;
-    let discovery = "URLs informadas manualmente";
-    if (!candidateUrls.length) {
-      const apiKey = readSecret("BRAVE_SEARCH_API_KEY");
-      if (!apiKey) return jsonResponse({
-        error: "Configure BRAVE_SEARCH_API_KEY nas variáveis de ambiente do Netlify para ativar a descoberta automática. Você também pode testar colando URLs públicas no campo de URLs."
-      }, 503);
-      candidateUrls = await discoverUrls(query, city, state, limit, apiKey);
-      discovery = "Brave Search API";
-    }
-    if (!candidateUrls.length) {
-      return jsonResponse({
-        ok: true, results: [], totalFound: 0,
-        message: "A busca não encontrou páginas públicas para rastrear. Tente outro termo ou informe URLs de sites/diretórios públicos."
-      });
-    }
-
-    const scraped = await mapLimited(candidateUrls, 3, fetchBusinessPage);
-    const results = [];
+    let results = [];
+    let provider = "OpenStreetMap Overpass";
     const skipped = [];
-    const seen = new Set();
-    for (let index = 0; index < scraped.length; index++) {
-      const item = scraped[index];
-      if (!item || item.skipped) {
-        if (item?.reason) skipped.push({ url: candidateUrls[index], reason: item.reason });
-        continue;
+
+    if (directUrls.length) {
+      provider = "URLs públicas informadas";
+      const crawled = await mapLimited(directUrls, 3, fetchBusinessPage);
+      for (let index = 0; index < crawled.length; index++) {
+        const item = crawled[index];
+        if (!item || item.skipped) {
+          if (item?.reason) skipped.push({ url: directUrls[index], reason: item.reason });
+          continue;
+        }
+        results.push({ ...item, source: "Site público", websiteStatus: "yes" });
       }
-      const domain = new URL(item.website).hostname.replace(/^www\./, "");
-      if (seen.has(domain)) continue;
-      seen.add(domain);
-      results.push(item);
+    } else {
+      const discovered = await discoverBusinesses(city, state, query, opportunityType, limit);
+      // Enrich a small subset with website crawling so the function stays
+      // within the serverless execution window; OSM records are useful alone.
+      const crawlCandidates = discovered.filter((item) => item.website).slice(0, 6);
+      const enriched = await mapLimited(crawlCandidates, 2, enrichOsmBusiness);
+      const enrichmentBySource = new Map(enriched.map((item) => [item.sourceUrl, item]));
+      results = discovered.map((item) => enrichmentBySource.get(item.sourceUrl) || item);
     }
 
     return jsonResponse({
-      ok: true, provider: discovery, query: query || null,
+      ok: true,
+      provider,
+      query: query || null,
       location: [city, state].filter(Boolean).join(" / "),
-      candidateCount: candidateUrls.length, pagesSkipped: skipped.length,
-      totalFound: results.length, results, skipped: skipped.slice(0, 8),
-      notice: "Dados extraídos dos sites públicos visitados. Revise os contatos antes de cadastrar."
+      candidateCount: directUrls.length || results.length,
+      pagesSkipped: skipped.length,
+      totalFound: results.length,
+      results,
+      skipped: skipped.slice(0, 8),
+      attribution: "© OpenStreetMap contributors — ODbL",
+      notice: "Dados de estabelecimentos cadastrados no OpenStreetMap e, quando permitido, enriquecidos com informações dos sites públicos. Revise antes de cadastrar."
     });
   } catch (error) {
     return jsonResponse({ error: error?.message || "Erro inesperado na prospecção." }, 502);
@@ -456,5 +651,5 @@ export default async (request) => {
 };
 
 export const config = {
-  rateLimit: { action: "rate_limit", aggregateBy: "ip", windowSize: 60, windowLimit: 8 }
+  rateLimit: { action: "rate_limit", aggregateBy: "ip", windowSize: 60, windowLimit: 4 }
 };
