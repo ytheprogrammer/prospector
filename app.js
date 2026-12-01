@@ -350,7 +350,10 @@
       const statusLabel = function (value) {
         if (value === "found") return '<span class="presence-state is-found">Encontrado</span>';
         if (value === "not_checked") return '<span class="presence-state is-unverified">Não verificado</span>';
-        return '<span class="presence-state is-missing">Não localizado</span>';
+        if (value === "not_listed_in_osm") return '<span class="presence-state is-source-limited">Não consta no OpenStreetMap</span>';
+        if (value === "not_found_on_site") return '<span class="presence-state is-missing">Não encontrado no site analisado</span>';
+        if (value === "not_identified") return '<span class="presence-state is-unverified">Não identificado nas fontes</span>';
+        return '<span class="presence-state is-unverified">Não verificado</span>';
       };
       const statusRows = [
         ["Site", statusFor("website", item.website)],
@@ -374,6 +377,18 @@
           (item.cnae ? '<br>Atividade: ' + escapeHtml(item.cnae) : '') +
           (item.cnpj ? '<br>CNPJ: ' + escapeHtml(item.cnpj) : '') + '</small></div>'
         : '';
+      const cityForSearch = item.city || byId("searchCity").value.trim();
+      const stateForSearch = item.state || byId("searchState").value;
+      const identityQuery = '"' + (item.name || "") + '" ' + cityForSearch + ' ' + stateForSearch + ' Brasil';
+      const quickSearches = [
+        ["Pesquisar site", identityQuery],
+        ["Pesquisar Instagram", 'site:instagram.com "' + (item.name || "") + '" "' + cityForSearch + '"'],
+        ["Pesquisar Facebook", 'site:facebook.com "' + (item.name || "") + '" "' + cityForSearch + '"']
+      ];
+      const quickSearchHtml = quickSearches.map(function (search) {
+        return '<a href="https://www.google.com/search?q=' + encodeURIComponent(search[1]) + '" target="_blank" rel="noopener noreferrer">' +
+          escapeHtml(search[0]) + ' ↗</a>';
+      }).join("");
       const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
       const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
       const primaryLabel = item.website || "Site não listado · abrir registro público";
@@ -385,6 +400,7 @@
         (profileLinks ? '<div class="crawl-profile-links">' + profileLinks + '</div>' : '') +
         '<section class="crawl-classification"><div class="crawl-section-title">Presença digital identificada</div>' + statusRows + '</section>' +
         '<section class="crawl-opportunities"><div class="crawl-section-title">Oportunidades para avaliar</div>' + opportunitiesHtml + '</section>' +
+        '<details class="crawl-web-search"><summary>Investigar manualmente na web</summary><div class="crawl-web-search-links">' + quickSearchHtml + '</div><small>Essas pesquisas abrem o Google em outra aba; os resultados precisam ser conferidos e não são importados automaticamente.</small></details>' +
         companyRegistry +
         (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
         (item.notes ? '<details class="crawl-details"><summary>Ver detalhes e fontes coletadas</summary><p>' + escapeHtml(item.notes) + '</p></details>' : '') +
@@ -393,7 +409,7 @@
         (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
     });
     output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
-      ' empresa(s) encontrada(s)</strong><p>Dados classificados automaticamente. Confirme os itens não localizados antes de abordar.</p></div><span>' +
+      ' empresa(s) encontrada(s)</strong><p>Dados do OpenStreetMap e de sites públicos encontrados. Use a investigação na web para conferir canais não cadastrados no mapa.</p></div><span>' +
       escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
       (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
       (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
