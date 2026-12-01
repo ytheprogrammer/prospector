@@ -524,16 +524,7 @@ async function discoverBusinesses(city, state, query, opportunityType, limit) {
   return records;
 }
 
-function isSocialOrSearchHost(host) {
-  const blocked = [
-    "instagram.com", "facebook.com", "fb.com", "linkedin.com", "tiktok.com",
-    "youtube.com", "youtu.be", "twitter.com", "x.com", "pinterest.com",
-    "google.com", "google.com.br", "bing.com", "search.brave.com",
-    "wa.me", "whatsapp.com", "linktr.ee", "linktree.com"
-  ];
-  const normalized = host.toLowerCase().replace(/^www\./, "");
-  return blocked.some((domain) => normalized === domain || normalized.endsWith("." + domain));
-}
+
 
 async function enrichOsmBusiness(record) {
   if (!record.website) return record;
