@@ -89,7 +89,7 @@
     if (!lead.website) result.push("site");
     if (lead.instagramActive === "no") result.push("social");
     if (lead.instagram && lead.bioLink === "no") result.push("lynk3");
-    if (lead.instagramActive === "yes" && (!lead.notes || /arte|post|conteúdo|conteudo|design/i.test(lead.notes))) result.push("templates-ready");
+    if (lead.publishesFrequently === "yes") result.push("templates-ready");
     if (lead.notes && /personaliz|identidade visual|artes exclusivas/i.test(lead.notes)) result.push("templates-custom");
     if (lead.instagramActive === "unknown" && !lead.instagram && !result.includes("social")) result.push("social");
     return Array.from(new Set(result));
@@ -120,6 +120,7 @@
     byId("leadWebsite").value = lead ? lead.website || "" : "";
     byId("leadInstagramActive").value = lead ? lead.instagramActive || "unknown" : "unknown";
     byId("leadBioLink").value = lead ? lead.bioLink || "unknown" : "unknown";
+    byId("leadPublishesFrequently").value = lead ? lead.publishesFrequently || "unknown" : "unknown";
     byId("leadStatus").value = lead ? lead.status || "new" : "new";
     byId("leadFollowUp").value = lead ? lead.followUp || "" : "";
     byId("leadNotes").value = lead ? lead.notes || "" : "";
@@ -158,6 +159,7 @@
       website: byId("leadWebsite").value.trim(),
       instagramActive: byId("leadInstagramActive").value,
       bioLink: byId("leadBioLink").value,
+      publishesFrequently: byId("leadPublishesFrequently").value,
       status: byId("leadStatus").value,
       followUp: byId("leadFollowUp").value,
       notes: byId("leadNotes").value.trim(),
@@ -327,8 +329,7 @@
     byId("searchLinks").innerHTML = links.map(function (link) {
       return '<a href="' + link[1] + '" target="_blank" rel="noopener noreferrer">' + link[0] + ' ↗</a>';
     }).join("");
-    links.forEach(function (link) { window.open(link[1], "_blank", "noopener"); });
-    toast("Pesquisas abertas. Revise os resultados antes de cadastrar os leads.");
+    toast("Links de pesquisa prontos. Abra as fontes que deseja consultar.");
   }
 
   function csvCell(value) {
@@ -337,7 +338,7 @@
   }
 
   function exportCsv() {
-    const columns = ["name", "segment", "city", "state", "phone", "instagram", "website", "instagramActive", "bioLink", "status", "followUp", "notes"];
+    const columns = ["name", "segment", "city", "state", "phone", "instagram", "website", "instagramActive", "bioLink", "publishesFrequently", "status", "followUp", "notes"];
     const lines = [columns.join(",")].concat(leads.map(function (lead) {
       return columns.map(function (column) { return csvCell(lead[column]); }).join(",");
     }));
@@ -389,6 +390,7 @@
           id: id(), name: item.name, segment: item.segment || "", city: item.city || "", state: item.state || "",
           phone: item.phone || "", instagram: item.instagram || "", website: item.website || "",
           instagramActive: item.instagramactive || "unknown", bioLink: item.biolink || "unknown",
+          publishesFrequently: item.publishesfrequently || "unknown",
           status: STATUS[item.status] ? item.status : "new", followUp: item.followup || "", notes: item.notes || "",
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         });
@@ -418,7 +420,7 @@
   }
 
   function downloadCsvTemplate() {
-    const sample = "name,segment,city,state,phone,instagram,website,instagramActive,bioLink,status,followUp,notes\nEmpresa Exemplo,Comércio,Juiz de Fora,MG,,,,no,no,new,,Sem site e sem Instagram ativo";
+    const sample = "name,segment,city,state,phone,instagram,website,instagramActive,bioLink,publishesFrequently,status,followUp,notes\nEmpresa Exemplo,Comércio,Juiz de Fora,MG,,,,no,no,no,new,,Sem site e sem Instagram ativo";
     const url = URL.createObjectURL(new Blob(["\uFEFF" + sample], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -436,7 +438,7 @@
     byId("cancelLead").addEventListener("click", closeModal);
     byId("leadModal").addEventListener("click", function (event) { if (event.target === byId("leadModal")) closeModal(); });
     byId("leadForm").addEventListener("submit", saveLead);
-    ["leadWebsite", "leadInstagram", "leadInstagramActive", "leadBioLink", "leadNotes"].forEach(function (field) {
+    ["leadWebsite", "leadInstagram", "leadInstagramActive", "leadBioLink", "leadPublishesFrequently", "leadNotes"].forEach(function (field) {
       byId(field).addEventListener("input", updateRecommendations);
       byId(field).addEventListener("change", updateRecommendations);
     });
