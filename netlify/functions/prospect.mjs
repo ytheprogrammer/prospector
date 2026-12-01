@@ -215,17 +215,81 @@ function safeExternalUrl(raw, base) {
 }
 
 function extractSocialLinks(html, baseUrl) {
-  const output = { instagram: "", facebook: "", linkedin: "" };
-  for (const match of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
-    const href = safeExternalUrl(decodeEntities(match[1]), baseUrl);
+  const output = { instagram: "", facebook: "", linkedin: "", tiktok: "", youtube: "" };
+  const candidates = Array.from(html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/gi), (match) => match[1]);
+  for (const entity of collectJsonLd(html)) {
+    const sameAs = Array.isArray(entity.sameAs) ? entity.sameAs : entity.sameAs ? [entity.sameAs] : [];
+    candidates.push(...sameAs.filter((value) => typeof value === "string"));
+  }
+  for (const raw of candidates) {
+    const href = safeExternalUrl(decodeEntities(raw), baseUrl);
     if (!href) continue;
     const url = new URL(href);
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    if (host === "instagram.com" && !output.instagram && !/^\/(p|reel|stories|explore)\b/i.test(url.pathname)) output.instagram = url.origin + url.pathname.replace(/\/$/, "");
+    if (host === "instagram.com" && !output.instagram && !/^\/(p|reel|stories|explore|accounts)\b/i.test(url.pathname)) output.instagram = url.origin + url.pathname.replace(/\/$/, "");
     if ((host === "facebook.com" || host === "fb.com") && !output.facebook) output.facebook = url.origin + url.pathname;
     if (host === "linkedin.com" && !output.linkedin) output.linkedin = url.origin + url.pathname;
+    if (host === "tiktok.com" && !output.tiktok) output.tiktok = url.origin + url.pathname;
+    if ((host === "youtube.com" || host === "youtu.be") && !output.youtube) output.youtube = url.origin + url.pathname;
   }
   return output;
+}
+
+function isValidNumericCnpj(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!/^\d{14}$/.test(digits) || /^(\d)\1{13}$/.test(digits)) return false;
+  const check = (base, weights) => {
+    const sum = base.split("").reduce((total, digit, index) => total + Number(digit) * weights[index], 0);
+    const remainder = sum % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  const first = check(digits.slice(0, 12), [5,4,3,2,9,8,7,6,5,4,3,2]);
+  const second = check(digits.slice(0, 12) + first, [6,5,4,3,2,9,8,7,6,5,4,3,2]);
+  return Number(digits[12]) === first && Number(digits[13]) === second;
+}
+
+function extractCnpj(html) {
+  const matches = String(html || "").match(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g) || [];
+  for (const match of matches) {
+    const digits = match.replace(/\D/g, "");
+    if (isValidNumericCnpj(digits)) return digits;
+  }
+  return "";
+}
+
+async function lookupCompanyRegistry(cnpj) {
+  if (!isValidNumericCnpj(cnpj)) return null;
+  try {
+    const response = await fetch("https://brasilapi.com.br/api/cnpj/v1/" + encodeURIComponent(cnpj), {
+      headers: { "Accept": "application/json", "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const statusLabels = { 1: "NULA", 2: "ATIVA", 3: "SUSPENSA", 4: "INAPTA", 8: "BAIXADA" };
+    const phoneDigits = [data.ddd_telefone_1, data.ddd_telefone_2].find((value) => String(value || "").replace(/\D/g, "").length >= 10) || "";
+    const address = [
+      [data.descricao_tipo_de_logradouro, data.logradouro, data.numero].filter(Boolean).join(" "),
+      data.complemento, data.bairro, data.municipio, data.uf, data.cep
+    ].filter(Boolean).join(", ");
+    return {
+      cnpj: digitsOnly(cnpj),
+      legalName: String(data.razao_social || "").slice(0, 180),
+      tradeName: String(data.nome_fantasia || "").slice(0, 140),
+      cnpjStatus: statusLabels[data.situacao_cadastral] || "NÃO INFORMADA",
+      cnae: String(data.cnae_fiscal_descricao || "").slice(0, 220),
+      registryAddress: address.slice(0, 300),
+      registryPhone: String(phoneDigits),
+      registryEmail: String(data.email || "").slice(0, 180),
+      registrySource: "BrasilAPI / Minha Receita"
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function digitsOnly(value) {
+  return String(value || "").replace(/\D/g, "");
 }
 
 function extractContact(html, baseUrl) {
@@ -259,7 +323,8 @@ function extractContact(html, baseUrl) {
   const social = extractSocialLinks(html, baseUrl);
   const address = schemaAddress(businessEntity);
   const hasViewport = /<meta\b[^>]*name\s*=\s*["']viewport["']/i.test(html);
-  return { name, description: description.slice(0, 360), phone, email, address, social, hasViewport };
+  const cnpj = extractCnpj(html);
+  return { name, description: description.slice(0, 360), phone, email, address, social, hasViewport, cnpj };
 }
 
 function findContactPage(html, pageUrl) {
@@ -312,20 +377,30 @@ async function fetchBusinessPage(rawUrl) {
 
   const source = new URL(page.url);
   const name = (data.name || source.hostname.replace(/^www\./, "").split(".")[0]).replace(/\s+/g, " ").trim().slice(0, 140);
+  const registry = data.cnpj ? await lookupCompanyRegistry(data.cnpj) : null;
   const notes = [
     data.description ? "Descrição pública: " + data.description : "",
     data.address ? "Endereço publicado: " + data.address : "",
     data.hasViewport ? "Meta viewport detectada." : "Meta viewport não detectada; revisar visualização em celular.",
     data.social.instagram ? "Instagram vinculado no site oficial." : "Instagram não identificado no site (não significa que não exista).",
-    data.social.facebook ? "Facebook vinculado no site oficial." : ""
+    data.social.facebook ? "Facebook vinculado no site oficial." : "",
+    data.social.linkedin ? "LinkedIn vinculado no site oficial." : "",
+    data.social.tiktok ? "TikTok vinculado no site oficial." : "",
+    data.social.youtube ? "YouTube vinculado no site oficial." : "",
+    data.cnpj ? "CNPJ identificado no site público." : "",
+    registry ? "Cadastro empresarial consultado na BrasilAPI; dados de sócios não são coletados." : ""
   ].filter(Boolean).join("\n");
   return {
-    name, website: source.origin, sourceUrl: page.url, phone: data.phone, email: data.email,
+    name, website: source.origin, sourceUrl: page.url, phone: data.phone || registry?.registryPhone || "",
+    email: data.email || registry?.registryEmail || "",
     instagram: data.social.instagram, facebook: data.social.facebook, linkedin: data.social.linkedin,
-    address: data.address, description: data.description, hasViewport: data.hasViewport,
-    notes, collectedAt: new Date().toISOString(), source: "site público"
+    tiktok: data.social.tiktok, youtube: data.social.youtube,
+    address: data.address || registry?.registryAddress || "", description: data.description, hasViewport: data.hasViewport,
+    cnpj: data.cnpj || "", legalName: registry?.legalName || "", tradeName: registry?.tradeName || "",
+    cnpjStatus: registry?.cnpjStatus || "", cnae: registry?.cnae || "", registrySource: registry?.registrySource || "",
+    notes, collectedAt: new Date().toISOString(), source: registry ? "site público + BrasilAPI" : "site público"
   };
-}
+}}
 
 function isSocialOrSearchHost(host) {
   const blocked = [
@@ -338,7 +413,10 @@ function isSocialOrSearchHost(host) {
   return blocked.some((domain) => normalized === domain || normalized.endsWith("." + domain));
 }
 
-const OVERPASS_ENDPOINT = "https://ovp.dresel.systems/api-sa/interpreter";
+const OVERPASS_ENDPOINTS = [
+  "https://ovp.dresel.systems/api-sa/interpreter",
+  "https://overpass-api.de/api/interpreter"
+];
 
 const BRAZIL_STATES = {
   AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia",
@@ -435,8 +513,8 @@ function normalizeSocial(value, network) {
   let raw = String(value || "").trim();
   if (!raw) return "";
   if (raw.startsWith("@")) raw = raw.slice(1);
-  const base = network === "instagram" ? "https://www.instagram.com/" :
-    network === "facebook" ? "https://www.facebook.com/" : "https://www.linkedin.com/";
+  const bases = { instagram: "https://www.instagram.com/", facebook: "https://www.facebook.com/", linkedin: "https://www.linkedin.com/", tiktok: "https://www.tiktok.com/@", youtube: "https://www.youtube.com/" };
+  const base = bases[network] || "https://www." + network + ".com/";
   if (!/^https?:\/\//i.test(raw)) raw = base + raw.replace(/^\/+/, "");
   try {
     const url = new URL(raw);
@@ -461,6 +539,9 @@ function mapOsmBusiness(element, city, state, query) {
   const instagram = normalizeSocial(tags["contact:instagram"] || tags.instagram, "instagram");
   const facebook = normalizeSocial(tags["contact:facebook"] || tags.facebook, "facebook");
   const linkedin = normalizeSocial(tags["contact:linkedin"] || tags.linkedin, "linkedin");
+  const tiktok = normalizeSocial(tags["contact:tiktok"] || tags.tiktok, "tiktok");
+  const youtube = normalizeSocial(tags["contact:youtube"] || tags.youtube, "youtube");
+  const cnpj = digitsOnly(tags["ref:vat"] || tags["tax_number"] || tags["company:registration"] || "");
   const category = tags.shop || tags.office || tags.amenity || tags.healthcare || tags.craft || tags.tourism || tags.leisure || "empresa";
   const coordinateLink = Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))
     ? "https://www.openstreetmap.org/?mlat=" + encodeURIComponent(lat) + "&mlon=" + encodeURIComponent(lon) + "#map=18/" + lat + "/" + lon
@@ -484,6 +565,9 @@ function mapOsmBusiness(element, city, state, query) {
     instagram,
     facebook,
     linkedin,
+    tiktok,
+    youtube,
+    cnpj: isValidNumericCnpj(cnpj) ? cnpj : "",
     address,
     city: tags["addr:city"] || city,
     state: tags["addr:state"] || state,
@@ -497,20 +581,34 @@ function mapOsmBusiness(element, city, state, query) {
 async function discoverBusinesses(city, state, query, opportunityType, limit) {
   if (!city) throw new Error("Informe uma cidade. A busca gratuita do OpenStreetMap é feita por município para evitar consultas nacionais excessivas.");
   const overpassQuery = buildOverpassQuery(city, state, query, opportunityType, limit);
-  const response = await fetch(OVERPASS_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-      "User-Agent": USER_AGENT,
-      "Accept": "application/json"
-    },
-    body: new URLSearchParams({ data: overpassQuery }),
-    signal: AbortSignal.timeout(25000)
-  });
-  if (response.status === 429) throw new Error("O servidor gratuito do OpenStreetMap está ocupado. Aguarde um pouco e tente novamente.");
-  if (!response.ok) throw new Error("OpenStreetMap Overpass respondeu HTTP " + response.status + ".");
-  const payload = await response.json();
-  if (!Array.isArray(payload?.elements)) throw new Error("Resposta inesperada do OpenStreetMap.");
+  let payload = null;
+  let lastError = null;
+  for (let endpointIndex = 0; endpointIndex < OVERPASS_ENDPOINTS.length; endpointIndex++) {
+    const endpoint = OVERPASS_ENDPOINTS[endpointIndex];
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "User-Agent": USER_AGENT,
+          "Accept": "application/json"
+        },
+        body: new URLSearchParams({ data: overpassQuery }),
+        signal: AbortSignal.timeout(25000)
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const candidate = await response.json();
+      if (!Array.isArray(candidate?.elements)) throw new Error("Resposta inesperada do servidor Overpass.");
+      payload = candidate;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (!payload) {
+    const detail = lastError?.message || "servidores indisponíveis";
+    throw new Error("Os servidores gratuitos do OpenStreetMap estão indisponíveis ou ocupados (" + detail + "). Aguarde e tente novamente.");
+  }
   const records = [];
   const seen = new Set();
   for (const element of payload.elements) {
@@ -527,31 +625,86 @@ async function discoverBusinesses(city, state, query, opportunityType, limit) {
 
 
 async function enrichOsmBusiness(record) {
-  if (!record.website) return record;
   try {
-    const crawled = await fetchBusinessPage(record.website);
-    if (!crawled || crawled.skipped) {
-      return { ...record, notes: record.notes + "\nSite não enriquecido: " + (crawled?.reason || "não foi possível acessar o site.") };
+    const crawled = record.website ? await fetchBusinessPage(record.website) : null;
+    if (crawled?.skipped) {
+      return { ...record, notes: record.notes + "\nSite não enriquecido: " + (crawled.reason || "não foi possível acessar o site.") };
     }
+    const registry = crawled?.cnpj ? null : (record.cnpj ? await lookupCompanyRegistry(record.cnpj) : null);
+    const enriched = crawled && !crawled.skipped ? crawled : {};
     return {
       ...record,
-      name: record.name || crawled.name,
-      phone: record.phone || crawled.phone,
-      email: record.email || crawled.email,
-      instagram: record.instagram || crawled.instagram,
-      facebook: record.facebook || crawled.facebook,
-      linkedin: record.linkedin || crawled.linkedin,
-      address: record.address || crawled.address,
-      description: crawled.description,
-      website: crawled.website || record.website,
-      websiteStatus: "yes",
-      notes: record.notes + "\n\nDados adicionais extraídos do site público:\n" + (crawled.notes || ""),
-      source: "OpenStreetMap + site público",
+      name: record.name || enriched.name,
+      phone: record.phone || enriched.phone || registry?.registryPhone || "",
+      email: record.email || enriched.email || registry?.registryEmail || "",
+      instagram: record.instagram || enriched.instagram || "",
+      facebook: record.facebook || enriched.facebook || "",
+      linkedin: record.linkedin || enriched.linkedin || "",
+      tiktok: record.tiktok || enriched.tiktok || "",
+      youtube: record.youtube || enriched.youtube || "",
+      address: record.address || enriched.address || registry?.registryAddress || "",
+      description: enriched.description || "",
+      website: enriched.website || record.website,
+      websiteStatus: record.website || enriched.website ? "yes" : "unknown",
+      cnpj: enriched.cnpj || record.cnpj || "",
+      legalName: enriched.legalName || registry?.legalName || "",
+      tradeName: enriched.tradeName || registry?.tradeName || "",
+      cnpjStatus: enriched.cnpjStatus || registry?.cnpjStatus || "",
+      cnae: enriched.cnae || registry?.cnae || "",
+      registrySource: enriched.registrySource || registry?.registrySource || "",
+      notes: record.notes + (enriched.notes ? "\n\nDados adicionais extraídos do site público:\n" + enriched.notes : "") +
+        (registry ? "\nCadastro empresarial consultado na BrasilAPI; dados de sócios não são coletados." : ""),
+      source: [record.source, enriched.source, registry ? "BrasilAPI" : ""].filter(Boolean).join(" + "),
       collectedAt: new Date().toISOString()
     };
   } catch (error) {
     return { ...record, notes: record.notes + "\nSite não enriquecido: " + (error?.message || "erro de coleta.") };
   }
+}
+
+function classifyBusiness(record) {
+  const websiteFound = Boolean(record.website);
+  const instagramFound = Boolean(record.instagram);
+  const facebookFound = Boolean(record.facebook);
+  const linkedinFound = Boolean(record.linkedin);
+  const tiktokFound = Boolean(record.tiktok);
+  const youtubeFound = Boolean(record.youtube);
+  const opportunities = [];
+
+  if (!websiteFound) opportunities.push({
+    service: "site",
+    title: "Avaliar criação de site",
+    reason: "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
+    confidence: "needs_review"
+  });
+  if (!instagramFound && !facebookFound && !linkedinFound && !tiktokFound && !youtubeFound) opportunities.push({
+    service: "social",
+    title: "Avaliar presença nas redes",
+    reason: "Nenhum perfil social foi localizado nas fontes consultadas; isso não comprova ausência de redes.",
+    confidence: "needs_review"
+  });
+  if (instagramFound) opportunities.push({
+    service: "lynk3",
+    title: "Revisar link da bio",
+    reason: "Instagram identificado, mas o conteúdo do link na bio não foi verificado.",
+    confidence: "needs_review"
+  });
+
+  return {
+    ...record,
+    digitalPresence: {
+      website: websiteFound ? "found" : "not_identified",
+      instagram: instagramFound ? "found" : "not_identified",
+      facebook: facebookFound ? "found" : "not_identified",
+      linkedin: linkedinFound ? "found" : "not_identified",
+      tiktok: tiktokFound ? "found" : "not_identified",
+      youtube: youtubeFound ? "found" : "not_identified",
+      bioLink: "not_checked",
+      socialActivity: "not_checked",
+      frequentPosting: "not_checked"
+    },
+    opportunities
+  };
 }
 
 async function mapLimited(items, concurrency, worker) {
@@ -622,7 +775,15 @@ export default async (request) => {
       const enriched = await mapLimited(crawlCandidates, 2, enrichOsmBusiness);
       const enrichmentBySource = new Map(enriched.map((item) => [item.sourceUrl, item]));
       results = discovered.map((item) => enrichmentBySource.get(item.sourceUrl) || item);
+      const cnpjCandidates = results.filter((item) => item.cnpj && !item.legalName && !item.website).slice(0, 2);
+      const registryOnly = await mapLimited(cnpjCandidates, 2, async (item) => {
+        const registry = await lookupCompanyRegistry(item.cnpj);
+        return registry ? { ...item, legalName: registry.legalName, tradeName: registry.tradeName, cnpjStatus: registry.cnpjStatus, cnae: registry.cnae, registryAddress: registry.registryAddress, registryPhone: registry.registryPhone, registryEmail: registry.registryEmail, registrySource: registry.registrySource } : item;
+      });
+      const registryByCnpj = new Map(registryOnly.map((item) => [item.cnpj, item]));
+      results = results.map((item) => registryByCnpj.get(item.cnpj) || item);
     }
+    results = results.map(classifyBusiness);
 
     return jsonResponse({
       ok: true,
