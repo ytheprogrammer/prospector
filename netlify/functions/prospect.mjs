@@ -400,7 +400,7 @@ async function fetchBusinessPage(rawUrl) {
     cnpjStatus: registry?.cnpjStatus || "", cnae: registry?.cnae || "", registrySource: registry?.registrySource || "",
     notes, collectedAt: new Date().toISOString(), source: registry ? "site público + BrasilAPI" : "site público"
   };
-}}
+}
 
 function isSocialOrSearchHost(host) {
   const blocked = [
