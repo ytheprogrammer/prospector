@@ -128,3 +128,28 @@ Não conectamos uma instância pública compartilhada. Uma integração real dev
 O Render possui hospedagem Docker gratuita para testes, mas as instâncias gratuitas desligam após 15 minutos sem tráfego, podem ser reiniciadas e não são recomendadas pelo próprio Render para aplicações de produção. A primeira consulta após o desligamento pode demorar cerca de um minuto. Consulte [limitações oficiais do plano gratuito](https://render.com/docs/free).
 
 O Google Custom Search JSON API não é uma alternativa de entrada: está fechado para novos clientes e o Google informa encerramento para clientes existentes em 1º de janeiro de 2027. Consulte a [documentação oficial](https://developers.google.com/custom-search/v1/overview).
+
+
+## Pesquisa web com OpenAI (opcional)
+
+A função netlify/functions/prospect.mjs integra a Responses API com a ferramenta hospedada web_search. A integração é ativada automaticamente quando a variável OPENAI_API_KEY existe no ambiente da Netlify; não é necessário instalar SDK ou expor a chave no navegador.
+
+### Configuração no Netlify
+
+1. Abra Project configuration → Environment variables do projeto prospectoryx.
+2. Crie OPENAI_API_KEY com sua chave da plataforma OpenAI.
+3. Garanta que o escopo inclua Functions (ou All) e o contexto Production.
+4. Faça um novo deploy. A Netlify congela as variáveis de ambiente por versão publicada; a variável só fica disponível para a Function após novo deploy.
+
+Opcionalmente, configure OPENAI_MODEL para trocar o modelo. O padrão utilizado é gpt-6.2-astra, com suporte documentado à Responses API e ao web_search.
+
+### Funcionamento e controle de custo
+
+- A caixa Pesquisar presença digital com IA (OpenAI) fica marcada por padrão. Desmarque para executar somente a pesquisa de fontes abertas.
+- Cada pesquisa envia até 8 empresas em um lote para a Responses API, com max_tool_calls limitado ao número de empresas (máximo 8). O modelo recebe instrução para fazer no máximo uma chamada de busca por empresa.
+- A resposta é estruturada e associada ao ID interno da empresa; perfis com homônimos ou correspondência fraca ficam como incertos.
+- Os cartões exibem fontes e links retornados. A ferramenta não confirma atividade de Instagram, frequência de posts ou link na bio; esses campos permanecem não verificados.
+- Se a chave estiver ausente, inválida, sem créditos ou a pesquisa falhar, a busca do OpenStreetMap continua e os dados encontrados não são descartados.
+- A chave nunca é enviada à interface web; somente a Netlify Function acessa OPENAI_API_KEY.
+
+A ferramenta Web Search é cobrada por chamadas de busca, além dos tokens de entrada/saída do modelo. A documentação de preços consultada informa US$ 10 por 1.000 chamadas de busca (aprox. US$ 0,01 por chamada); o valor final dos tokens depende do modelo e do volume de conteúdo recuperado. Veja [preços oficiais](https://developers.openai.com/api/docs/pricing) e [guia oficial de Web Search](https://developers.openai.com/api/docs/guides/tools-web-search).
