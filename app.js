@@ -352,6 +352,7 @@
         if (value === "not_checked") return '<span class="presence-state is-unverified">Não verificado</span>';
         if (value === "not_listed_in_osm") return '<span class="presence-state is-source-limited">Não consta no OpenStreetMap</span>';
         if (value === "not_found_on_site") return '<span class="presence-state is-missing">Não encontrado no site analisado</span>';
+        if (value === "not_found_in_web_search") return '<span class="presence-state is-missing">Não localizado na busca web</span>';
         if (value === "not_identified") return '<span class="presence-state is-unverified">Não identificado nas fontes</span>';
         return '<span class="presence-state is-unverified">Não verificado</span>';
       };
@@ -389,7 +390,23 @@
         return '<a href="https://www.google.com/search?q=' + encodeURIComponent(search[1]) + '" target="_blank" rel="noopener noreferrer">' +
           escapeHtml(search[0]) + ' ↗</a>';
       }).join("");
-      const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
+      const webResearch = item.webResearch || {};
+      const webSourcesHtml = (Array.isArray(webResearch.sources) ? webResearch.sources : []).map(function (source) {
+        if (!source.url) return "";
+        return '<li><a href="' + escapeHtml(source.url) + '" target="_blank" rel="noopener noreferrer">' +
+          escapeHtml(source.title || source.url) + ' ↗</a>' +
+          (source.evidence ? '<small>' + escapeHtml(source.evidence) + '</small>' : '') + '</li>';
+      }).filter(Boolean).join("");
+      const webResearchHtml = webResearch.status === "completed"
+        ? '<section class="crawl-ai-research"><div class="crawl-section-title">Pesquisa web com IA</div>' +
+          '<div class="crawl-ai-confidence">Correspondência: ' + escapeHtml(webResearch.matchConfidence || "não informada") + '</div>' +
+          (webResearch.summary ? '<p>' + escapeHtml(webResearch.summary) + '</p>' : '') +
+          (webSourcesHtml ? '<ul class="crawl-ai-sources">' + webSourcesHtml + '</ul>' : '<small>Não foram retornadas fontes individuais para este registro.</small>') +
+          '<small>Link na bio e atividade do perfil não foram verificados.</small></section>'
+        : '';
+      const sourceLabel = String(item.source || "").indexOf("OpenAI Web Search") >= 0
+        ? "OPENSTREETMAP + OPENAI"
+        : String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
       const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
       const primaryLabel = item.website || "Site não listado · abrir registro público";
       return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">' + sourceLabel + '</span></div>' +
@@ -400,6 +417,7 @@
         (profileLinks ? '<div class="crawl-profile-links">' + profileLinks + '</div>' : '') +
         '<section class="crawl-classification"><div class="crawl-section-title">Presença digital identificada</div>' + statusRows + '</section>' +
         '<section class="crawl-opportunities"><div class="crawl-section-title">Oportunidades para avaliar</div>' + opportunitiesHtml + '</section>' +
+        webResearchHtml +
         '<details class="crawl-web-search"><summary>Investigar manualmente na web</summary><div class="crawl-web-search-links">' + quickSearchHtml + '</div><small>Essas pesquisas abrem o Google em outra aba; os resultados precisam ser conferidos e não são importados automaticamente.</small></details>' +
         companyRegistry +
         (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
@@ -408,9 +426,27 @@
         '<button type="button" class="button ' + (saved ? 'button-secondary' : 'button-primary') + '" data-save-crawl="' + index + '" ' + (saved ? 'disabled' : '') + '>' +
         (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
     });
+    const aiResearch = payload.aiResearch || {};
+    let aiBanner = "";
+    if (aiResearch.status === "completed") {
+      const estimatedCost = Number(aiResearch.estimatedSearchToolCostUsd || 0);
+      aiBanner = '<div class="crawl-ai-banner is-ready"><strong>Pesquisa com OpenAI concluída</strong><p>' +
+        Number(aiResearch.researchedCount || 0) + ' de ' + Number(aiResearch.eligibleCount || 0) +
+        ' empresa(s) analisada(s) · ' + Number(aiResearch.searchCalls || 0) + ' chamada(s) de busca web.' +
+        (estimatedCost ? ' Estimativa da busca: US$ ' + estimatedCost.toFixed(2) + ' + tokens do modelo.' : ' Custos de tokens seguem a tabela do modelo.') +
+        '</p><small>As fontes ficam disponíveis dentro de cada cartão. Não há verificação automática do link na bio ou de atividade recente.</small></div>';
+    } else if (aiResearch.status === "not_configured") {
+      aiBanner = '<div class="crawl-ai-banner is-pending"><strong>Integração OpenAI preparada — aguardando chave</strong><p>Adicione OPENAI_API_KEY no Netlify com escopo Functions e publique um novo deploy para ativar a pesquisa na internet.</p></div>';
+    } else if (aiResearch.status === "skipped_by_user") {
+      aiBanner = '<div class="crawl-ai-banner is-muted"><strong>Pesquisa com IA desativada</strong><p>Esta pesquisa usou apenas as fontes abertas já configuradas.</p></div>';
+    } else if (aiResearch.status && aiResearch.status !== "no_results") {
+      aiBanner = '<div class="crawl-ai-banner is-warning"><strong>Pesquisa OpenAI não concluída</strong><p>' +
+        escapeHtml(aiResearch.message || "Os dados do OpenStreetMap foram preservados; a pesquisa com IA não foi concluída.") + '</p></div>';
+    }
     output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
-      ' empresa(s) encontrada(s)</strong><p>Dados do OpenStreetMap e de sites públicos encontrados. Use a investigação na web para conferir canais não cadastrados no mapa.</p></div><span>' +
-      escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
+      ' empresa(s) encontrada(s)</strong><p>Dados de fontes abertas e pesquisa adicional quando a integração OpenAI está ativada.</p></div><span>' +
+      escapeHtml(payload.provider || "Coleta pública") + '</span></div>' + aiBanner +
+      '<div class="crawl-results-grid">' + cards.join("") + '</div>' +
       (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
       (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
   }
@@ -483,14 +519,27 @@
       const response = await fetch("/.netlify/functions/prospect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: searchQuery, city: city, state: state === "Outro" ? "" : state, opportunityType: opportunityType, urls: urls, limit: 8 })
+        body: JSON.stringify({
+          query: searchQuery,
+          city: city,
+          state: state === "Outro" ? "" : state,
+          opportunityType: opportunityType,
+          urls: urls,
+          limit: 8,
+          enableAiResearch: byId("enableAiResearch").checked
+        })
       });
       const payload = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(payload.error || "Falha na coleta (HTTP " + response.status + ").");
       renderCrawlResults(payload);
-      setCrawlStatus(payload.totalFound
-        ? payload.totalFound + " negócio(s) encontrado(s) em dados abertos. Nenhum lead foi salvo automaticamente."
-        : (payload.message || "A coleta terminou sem encontrar empresas."));
+      const aiSummary = payload.aiResearch && payload.aiResearch.status === "completed"
+        ? " A IA analisou " + payload.aiResearch.researchedCount + " empresa(s) com " + payload.aiResearch.searchCalls + " chamada(s) de busca web."
+        : payload.aiResearch && payload.aiResearch.status === "not_configured"
+          ? " Para ativar a pesquisa automática, adicione OPENAI_API_KEY nas variáveis do Netlify e publique novamente."
+          : "";
+      setCrawlStatus((payload.totalFound
+        ? payload.totalFound + " negócio(s) encontrado(s). Nenhum lead foi salvo automaticamente."
+        : (payload.message || "A coleta terminou sem encontrar empresas.")) + aiSummary);
     } catch (error) {
       setCrawlStatus(error.message || "Falha ao executar a coleta.", true);
       byId("crawlResults").hidden = true;
