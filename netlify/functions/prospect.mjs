@@ -366,8 +366,11 @@ async function fetchBusinessPage(rawUrl) {
             social: {
               instagram: data.social.instagram || extra.social.instagram,
               facebook: data.social.facebook || extra.social.facebook,
-              linkedin: data.social.linkedin || extra.social.linkedin
+              linkedin: data.social.linkedin || extra.social.linkedin,
+              tiktok: data.social.tiktok || extra.social.tiktok,
+              youtube: data.social.youtube || extra.social.youtube
             },
+            cnpj: data.cnpj || extra.cnpj,
             hasViewport: data.hasViewport || extra.hasViewport
           };
         }
