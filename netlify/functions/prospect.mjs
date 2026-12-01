@@ -672,18 +672,28 @@ function classifyBusiness(record) {
   const linkedinFound = Boolean(record.linkedin);
   const tiktokFound = Boolean(record.tiktok);
   const youtubeFound = Boolean(record.youtube);
+  const sourceLabel = String(record.source || "").toLowerCase();
+  const osmWasConsulted = sourceLabel.includes("openstreetmap");
+  const siteWasScanned = sourceLabel.includes("site público") || sourceLabel.includes("site publico");
+  const missingDigitalStatus = siteWasScanned
+    ? "not_found_on_site"
+    : osmWasConsulted ? "not_listed_in_osm" : "not_checked";
   const opportunities = [];
 
   if (!websiteFound) opportunities.push({
     service: "site",
     title: "Avaliar criação de site",
-    reason: "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
+    reason: osmWasConsulted
+      ? "Nenhum site consta no OpenStreetMap; pesquise o nome da empresa e confirme antes da abordagem."
+      : "Nenhum site foi identificado nas fontes consultadas; confirme manualmente antes da abordagem.",
     confidence: "needs_review"
   });
   if (!instagramFound) opportunities.push({
     service: "social",
     title: "Avaliar Instagram e presença social",
-    reason: "Nenhum Instagram foi identificado nas fontes consultadas; confirme manualmente se há perfil e se está ativo.",
+    reason: osmWasConsulted && !siteWasScanned
+      ? "O Instagram não consta no OpenStreetMap; pesquise o nome da empresa antes de concluir que não possui perfil."
+      : "Nenhum Instagram foi identificado nas fontes consultadas; confirme manualmente se há perfil e se está ativo.",
     confidence: "needs_review"
   });
   if (instagramFound) opportunities.push({
@@ -696,12 +706,12 @@ function classifyBusiness(record) {
   return {
     ...record,
     digitalPresence: {
-      website: websiteFound ? "found" : "not_identified",
-      instagram: instagramFound ? "found" : "not_identified",
-      facebook: facebookFound ? "found" : "not_identified",
-      linkedin: linkedinFound ? "found" : "not_identified",
-      tiktok: tiktokFound ? "found" : "not_identified",
-      youtube: youtubeFound ? "found" : "not_identified",
+      website: websiteFound ? "found" : osmWasConsulted ? "not_listed_in_osm" : "not_checked",
+      instagram: instagramFound ? "found" : missingDigitalStatus,
+      facebook: facebookFound ? "found" : missingDigitalStatus,
+      linkedin: linkedinFound ? "found" : missingDigitalStatus,
+      tiktok: tiktokFound ? "found" : missingDigitalStatus,
+      youtube: youtubeFound ? "found" : missingDigitalStatus,
       bioLink: "not_checked",
       socialActivity: "not_checked",
       frequentPosting: "not_checked"
