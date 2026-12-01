@@ -404,9 +404,12 @@
           (webSourcesHtml ? '<ul class="crawl-ai-sources">' + webSourcesHtml + '</ul>' : '<small>Não foram retornadas fontes individuais para este registro.</small>') +
           '<small>Link na bio e atividade do perfil não foram verificados.</small></section>'
         : '';
-      const sourceLabel = String(item.source || "").indexOf("OpenAI Web Search") >= 0
-        ? "OPENSTREETMAP + OPENAI"
-        : String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
+      const sourceValue = String(item.source || "");
+      const hasOpenAiSource = sourceValue.indexOf("OpenAI Web Search") >= 0;
+      const hasOsmSource = sourceValue.indexOf("OpenStreetMap") >= 0;
+      const sourceLabel = hasOpenAiSource
+        ? (hasOsmSource ? "OPENSTREETMAP + OPENAI" : "SITE + OPENAI")
+        : (hasOsmSource ? "OPENSTREETMAP" : "SITE PÚBLICO");
       const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
       const primaryLabel = item.website || "Site não listado · abrir registro público";
       return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">' + sourceLabel + '</span></div>' +
