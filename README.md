@@ -2,9 +2,30 @@
 
 CRM de prospecção para vender sites, páginas Lynk3, design gráfico, social media e pacotes de artes.
 
+## Custo: sem APIs pagas
+
+A descoberta de negócios usa OpenStreetMap Overpass, sem chave, cadastro, cartão ou assinatura. O crawler próprio visita sites públicos listados nos registros para tentar complementar os dados.
+
+A aplicação não usa Brave Search API e não depende de qualquer chave paga para pesquisar.
+
+### Fonte gratuita e limites
+
+O endpoint atual é o Overpass da América do Sul operado por ovp.dresel.systems:
+`https://ovp.dresel.systems/api-sa/interpreter`
+
+- Sem registro ou chave de API.
+- Uso comercial permitido.
+- Máximo de 4 consultas paralelas por IP e região.
+- É um serviço comunitário operado privadamente, sem SLA; pode ficar lento, limitar consultas ou sair do ar.
+- Manter consultas por município, pequenas e sem repetição desnecessária.
+- A base é atualizada regularmente, em geral no dia seguinte.
+- Atribuição obrigatória: © OpenStreetMap contributors, ODbL.
+
+Consulte as [informações do servidor](https://ovp.dresel.systems/en/) e a [política de uso justo](https://ovp.dresel.systems/en/faq.html).
+
 ## Rodar localmente
 
-A interface estática pode ser aberta pelo `index.html`. Para testar a função de coleta, instale o Netlify CLI e execute `netlify dev` na raiz do projeto. A busca automática depende da variável `BRAVE_SEARCH_API_KEY`; a coleta por URLs públicas coladas manualmente funciona sem essa chave.
+A interface estática pode ser aberta pelo `index.html`. Para testar a Netlify Function, instale o Netlify CLI e execute `netlify dev` na raiz do projeto.
 
 ## Publicar no Netlify
 
@@ -15,48 +36,37 @@ Conecte o repositório `ytheprogrammer/prospector` ao Netlify:
 - **Build command:** definido no `netlify.toml`
 - **Publish directory:** `dist`
 
-O build copia apenas os arquivos estáticos necessários para `dist`, mantendo as Netlify Functions fora do diretório público.
-
-## Ativar descoberta automática pela web
-
-1. Crie uma chave na [Brave Search API](https://api-dashboard.search.brave.com/).
-2. No Netlify, abra **Site configuration → Environment variables**.
-3. Crie `BRAVE_SEARCH_API_KEY` com sua chave.
-4. Garanta que o escopo inclua **Functions**.
-5. Faça um novo deploy.
-
-A Brave publica cobrança de US$ 5 por 1.000 solicitações de Web Search e crédito mensal grátis sujeito ao plano. Confira os valores atuais no provedor antes de usar em volume: https://brave.com/search/api/
-
-Sem a chave, o rastreador ainda funciona quando você cola URLs públicas no formulário.
+O build copia apenas a interface para `dist`, mantendo as Netlify Functions fora do diretório público.
 
 ## Como a coleta funciona
 
 A função `netlify/functions/prospect.mjs`:
 
-1. Usa a Brave Search API para encontrar URLs de sites empresariais públicos, quando a chave está configurada.
-2. Não guarda títulos nem snippets retornados pela busca. Usa as URLs para visitar as páginas originais das empresas.
-3. Verifica `robots.txt` antes de acessar a página inicial e a página de contato.
-4. Aceita apenas HTTP/HTTPS em servidores públicos, bloqueia endereços locais, portas incomuns e redirecionamentos para outros domínios.
-5. Limita a pesquisa a 8 sites, com até 3 acessos concorrentes, tamanho e tempo máximos por página.
-6. Extrai nome, telefone, e-mail comercial genérico, endereço estruturado, descrição e links sociais publicados no próprio site.
-7. Mostra os resultados para revisão. O usuário escolhe quais leads salvar no CRM.
+1. Consulta negócios comerciais mapeados no OpenStreetMap para o município informado.
+2. Filtra categorias de acordo com o segmento: lojas, escritórios, clínicas, restaurantes, imobiliárias, beleza, oficinas, hotéis e outros.
+3. Extrai tags públicas já cadastradas no mapa: nome, categoria, telefone, e-mail, endereço, website e links sociais.
+4. Quando há site, tenta enriquecer um pequeno grupo de resultados visitando a página inicial e uma página de contato, se encontrada.
+5. Verifica `robots.txt`, limita tamanho, redirecionamentos, portas e endereços de destino, e não acessa áreas autenticadas.
+6. Mostra os resultados para revisão; você decide quais entram no CRM.
 
-A função aplica limite de 8 chamadas por IP por minuto. Ela não envia mensagens comerciais.
+A função limita cada pesquisa a 8 resultados, enriquece no máximo 6 sites por pesquisa e aceita até 8 URLs diretas. Há limite de 4 chamadas por minuto por IP configurado na Netlify Function.
 
-## Limites deliberados
+## Cobertura e limitações
 
-- Não faz scraping de conteúdo do Google Maps nem de páginas do Instagram.
-- Não contorna login, cookies de sessão, CAPTCHA, bloqueios ou áreas privadas.
-- A ausência de um link social no site não prova que a empresa não possua Instagram.
-- Empresas sem site podem não ser encontradas por esta estratégia, exceto quando há uma página pública de diretório que possa ser informada para rastreamento.
-- Algumas páginas bloqueiam bots, exigem JavaScript, não são HTML ou não publicam dados de contato; nesses casos, podem ser ignoradas ou retornar poucos campos.
+- A cobertura depende de colaboradores terem cadastrado o estabelecimento no OpenStreetMap. Nem toda empresa da cidade estará lá.
+- A busca é feita por município. Não fazemos varredura de estado ou país inteiro, pois isso geraria consultas pesadas em infraestrutura comunitária.
+- A ausência de site, telefone ou Instagram no OpenStreetMap significa apenas que o campo não foi cadastrado; não prova que a empresa não possua esse recurso.
+- Não detectamos automaticamente se um perfil está ativo ou se tem link na bio. Isso exige verificação nas plataformas ou dados autorizados.
+- Não raspamos diretamente Google Maps ou Instagram.
+- Resultados podem estar incompletos, desatualizados ou sem dados de contato.
+- O crawler pode pular páginas que bloqueiem bots, exijam login, não sejam HTML ou estejam indisponíveis.
 - Os dados devem ser revisados antes de qualquer contato.
 
 ## Privacidade e LGPD
 
 Dados publicamente acessíveis ainda podem ser dados pessoais. Use apenas informações comerciais necessárias, verifique a pertinência do contato, mantenha a origem e a data da coleta, respeite pedidos de oposição/descadastro e exclua registros quando necessário. A ferramenta não determina sozinha a base legal de tratamento.
 
-Consulte o [guia da ANPD sobre legítimo interesse](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/guia_legitimo_interesse.pdf) e avalie cada uso comercial.
+Consulte o [guia da ANPD sobre legítimo interesse](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/guia_legitimo_interesse.pdf).
 
 ## Serviços cadastrados
 
@@ -70,4 +80,4 @@ Consulte o [guia da ANPD sobre legítimo interesse](https://www.gov.br/anpd/pt-b
 
 ## Armazenamento atual
 
-Os leads e as configurações continuam salvos no `localStorage` do navegador. A coleta roda no Netlify Function, mas o CRM ainda não sincroniza entre dispositivos ou usuários. Não use esta versão como banco central de uma equipe.
+Os leads e configurações continuam salvos no `localStorage` do navegador. A coleta roda no Netlify Function, mas o CRM ainda não sincroniza entre dispositivos ou usuários. Não use esta versão como banco central de uma equipe.
