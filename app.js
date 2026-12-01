@@ -319,13 +319,15 @@
     const output = byId("crawlResults");
     output.hidden = false;
     if (!crawlResults.length) {
-      output.innerHTML = '<div class="crawl-empty"><strong>Nenhum site foi coletado nesta pesquisa.</strong><p>' +
+      output.innerHTML = '<div class="crawl-empty"><strong>Nenhuma empresa foi encontrada nesta pesquisa.</strong><p>' +
         escapeHtml(payload.message || "Tente outro termo ou informe URLs públicas para rastrear.") + '</p></div>';
       return;
     }
     const cards = crawlResults.map(function (item, index) {
       const saved = leads.some(function (lead) {
-        return lead.website && lead.website.replace(/\/$/, "") === String(item.website || "").replace(/\/$/, "");
+        const sameWebsite = lead.website && item.website && lead.website.replace(/\/$/, "") === item.website.replace(/\/$/, "");
+        const sameSource = item.sourceUrl && lead.sourceUrl && lead.sourceUrl === item.sourceUrl;
+        return sameWebsite || sameSource;
       });
       const contacts = [];
       if (item.phone) contacts.push('<span>☎ ' + escapeHtml(item.phone) + '</span>');
@@ -347,7 +349,7 @@
         (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
     });
     output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
-      ' site(s) analisado(s)</strong><p>Revise os dados coletados e escolha quais deseja salvar.</p></div><span>' +
+      ' empresa(s) encontrada(s)</strong><p>Revise os dados coletados e escolha quais deseja salvar.</p></div><span>' +
       escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
       (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
       (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
