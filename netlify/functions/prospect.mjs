@@ -793,11 +793,6 @@ function validateResearchEntry(entry, record) {
     tiktok: normalizeResearchUrl(entry.tiktok_url, "tiktok"),
     youtube: normalizeResearchUrl(entry.youtube_url, "youtube")
   };
-  const statuses = {};
-  for (const key of Object.keys(urls)) {
-    const rawStatus = entry[key + "_status"];
-    statuses[key] = urls[key] ? "found" : rawStatus === "not_found" ? "not_found" : "uncertain";
-  }
   const seen = new Set();
   const sources = [];
   for (const source of Array.isArray(entry.sources) ? entry.sources : []) {
@@ -812,16 +807,25 @@ function validateResearchEntry(entry, record) {
       evidence: String(source.evidence || "").slice(0, 300)
     });
   }
+  const matchConfidence = ["high", "medium", "low"].includes(entry.match_confidence) ? entry.match_confidence : "low";
+  const hasEvidence = sources.length > 0 && matchConfidence !== "low";
+  const statuses = {};
+  const verifiedUrls = {};
+  for (const key of Object.keys(urls)) {
+    const rawStatus = entry[key + "_status"];
+    statuses[key] = urls[key] && hasEvidence ? "found" : rawStatus === "not_found" ? "not_found" : "uncertain";
+    verifiedUrls[key] = statuses[key] === "found" ? urls[key] : "";
+  }
   return {
-    website: urls.website,
-    instagram: urls.instagram,
-    facebook: urls.facebook,
-    linkedin: urls.linkedin,
-    tiktok: urls.tiktok,
-    youtube: urls.youtube,
+    website: verifiedUrls.website,
+    instagram: verifiedUrls.instagram,
+    facebook: verifiedUrls.facebook,
+    linkedin: verifiedUrls.linkedin,
+    tiktok: verifiedUrls.tiktok,
+    youtube: verifiedUrls.youtube,
     statuses,
     sources: sources.slice(0, 8),
-    matchConfidence: ["high", "medium", "low"].includes(entry.match_confidence) ? entry.match_confidence : "low",
+    matchConfidence,
     summary: String(entry.summary || "").slice(0, 600)
   };
 }
