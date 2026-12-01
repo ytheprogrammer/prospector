@@ -399,47 +399,6 @@
       (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
   }
 
-
-    crawlResults = Array.isArray(payload.results) ? payload.results : [];
-    const output = byId("crawlResults");
-    output.hidden = false;
-    if (!crawlResults.length) {
-      output.innerHTML = '<div class="crawl-empty"><strong>Nenhuma empresa foi encontrada nesta pesquisa.</strong><p>' +
-        escapeHtml(payload.message || "Tente outro termo ou informe URLs públicas para rastrear.") + '</p></div>';
-      return;
-    }
-    const cards = crawlResults.map(function (item, index) {
-      const saved = leads.some(function (lead) {
-        const sameWebsite = lead.website && item.website && lead.website.replace(/\/$/, "") === item.website.replace(/\/$/, "");
-        const sameSource = item.sourceUrl && lead.sourceUrl && lead.sourceUrl === item.sourceUrl;
-        return sameWebsite || sameSource;
-      });
-      const contacts = [];
-      if (item.phone) contacts.push('<span>☎ ' + escapeHtml(item.phone) + '</span>');
-      if (item.email) contacts.push('<span>✉ ' + escapeHtml(item.email) + '</span>');
-      if (item.instagram) contacts.push('<span>◎ Instagram vinculado</span>');
-      if (!contacts.length) contacts.push('<span>Sem telefone/e-mail detectado</span>');
-      const sourceLabel = String(item.source || "").indexOf("OpenStreetMap") >= 0 ? "OPENSTREETMAP" : "SITE PÚBLICO";
-      const primaryUrl = item.website || item.mapUrl || item.sourceUrl || "#";
-      const primaryLabel = item.website || "Site não listado · abrir registro público";
-      return '<article class="crawl-card"><div class="crawl-card-top"><span class="crawl-card-icon">⌕</span><span class="crawl-source-label">' + sourceLabel + '</span></div>' +
-        '<h3>' + escapeHtml(item.name || "Empresa encontrada") + '</h3>' +
-        '<a class="crawl-domain" href="' + escapeHtml(primaryUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(primaryLabel) + ' ↗</a>' +
-        (item.category ? '<p class="crawl-category">Categoria: ' + escapeHtml(item.category) + '</p>' : '') +
-        '<div class="crawl-contact">' + contacts.join("") + '</div>' +
-        (item.description ? '<p class="crawl-description">' + escapeHtml(item.description) + '</p>' : '') +
-        (item.notes ? '<details class="crawl-details"><summary>Ver detalhes coletados</summary><p>' + escapeHtml(item.notes) + '</p></details>' : '') +
-        '<div class="crawl-card-actions"><a href="' + escapeHtml(item.sourceUrl || item.website) + '" target="_blank" rel="noopener noreferrer" class="crawl-source-link">Ver registro de origem</a>' +
-        '<button type="button" class="button ' + (saved ? 'button-secondary' : 'button-primary') + '" data-save-crawl="' + index + '" ' + (saved ? 'disabled' : '') + '>' +
-        (saved ? 'Já está no CRM' : '＋ Salvar lead') + '</button></div></article>';
-    });
-    output.innerHTML = '<div class="crawl-results-heading"><div><strong>' + crawlResults.length +
-      ' empresa(s) encontrada(s)</strong><p>Revise os dados coletados e escolha quais deseja salvar.</p></div><span>' +
-      escapeHtml(payload.provider || "Coleta pública") + '</span></div><div class="crawl-results-grid">' + cards.join("") + '</div>' +
-      (payload.pagesSkipped ? '<p class="crawl-skipped">' + payload.pagesSkipped + ' página(s) ignorada(s) por bloqueio, indisponibilidade ou formato incompatível.</p>' : '') +
-      (payload.attribution ? '<p class="crawl-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL</p>' : '');
-  }
-
   function saveCrawledLead(index) {
     const item = crawlResults[index];
     if (!item) return;
