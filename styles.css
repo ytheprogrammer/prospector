@@ -56,3 +56,11 @@
 .crawl-registry strong{display:block;font-size:9px;color:#536178}
 .crawl-registry small{display:block;margin-top:4px;font-size:8px;line-height:1.5;color:#8993a5}
 .tag-review{background:#fff4df!important;color:#946515!important;border:1px solid #f5e6c8}
+
+.presence-state.is-source-limited{background:#f0f2f6;color:#687488}
+.crawl-web-search{margin-top:11px;padding:9px 10px;border:1px dashed #e1e5ef;border-radius:8px}
+.crawl-web-search summary{font-size:9px;font-weight:800;color:#6658c8;cursor:pointer}
+.crawl-web-search small{display:block;margin-top:7px;font-size:8px;line-height:1.45;color:#929bad}
+.crawl-web-search-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.crawl-web-search-links a{font-size:8px;font-weight:700;color:#5966a9;background:#f4f5fb;padding:6px 8px;border-radius:5px;text-decoration:none}
+.crawl-web-search-links a:hover{text-decoration:underline}
